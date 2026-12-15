@@ -1,0 +1,210 @@
+# LeadForge
+
+Self-hosted company and professional contact discovery. It answers one question:
+
+> Which people at a given set of companies are worth talking to, and what is the
+> evidence behind each contact?
+
+LeadForge is built for job hunting and business development research where the
+operator wants a defensible, reviewable record — not a scraped email dump. Every
+company field, person, employment row and contact method carries its source URL
+and a confidence value. A human approves a person before anything leaves the
+system.
+
+It does **not** send messages, buy contact lists, bypass logins or CAPTCHAs, or
+label an inferred address as verified.
+
+---
+
+## What it does
+
+- **Company discovery** — SearXNG (self-hosted), directories, job boards and
+  ATS feeds. Deduplicated by registrable domain.
+- **Enrichment** — the company's own site, careers page, about/team pages and
+  public professional profiles. Parsed with a native HTTP + trafilatura
+  pipeline by default; Firecrawl Local, Crawl4AI and Playwright are
+  interchangeable alternatives.
+- **People discovery** — team/leadership pages plus public search snippets for
+  professional profiles. A profile is only attached when its title or snippet
+  names the company itself, so "AstraZeneca" never becomes "Astra Tech".
+- **Email enrichment** — published addresses first, pattern inference second,
+  DNS/MX validation third, optional SMTP mailbox probe last. Classifications are
+  ordered and never silently upgraded.
+- **Jobs signal** — Greenhouse, Lever, Ashby, Pinpoint and generic careers pages.
+- **Scoring** — configurable 0–100 relevance with default weights
+  department 30 / seniority 25 / employment 20 / geography 15 / hiring 10.
+- **Review and export** — approved records only, JSON or CSV, through REST, the
+  dashboard or an MCP server.
+
+---
+
+## Architecture at a glance
+
+```
+SearXNG ─┐
+ATS APIs ─┼─> discovery providers ─> normalise/dedupe ─> PostgreSQL
+Sites ────┘                              │
+                                         ├─> evidence (per field, per source)
+                                         ├─> contact verification
+                                         └─> scoring ─> review ─> approved export
+                                                              │
+                              FastAPI REST ── Next.js dashboard ┤
+                              MCP server ───────────────────────┘
+```
+
+- **Modular monolith.** One Python package, clear provider interfaces, no
+  service mesh.
+- **Database-backed queue.** `FOR UPDATE SKIP LOCKED` on PostgreSQL; Redis is
+  not required.
+- **Idempotent stages.** Each task has an idempotency key; retries and resumes
+  do not duplicate rows.
+- **Paid providers are off by default.** A key alone is not enough: the
+  matching `*_ENABLED` flag must also be true. A fresh checkout cannot spend
+  money.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full design and
+[docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) for every table.
+
+---
+
+## Quick start
+
+### Docker Compose (recommended)
+
+```bash
+cp .env.example .env          # set ADMIN_API_KEY and POSTGRES_PASSWORD
+docker compose up -d postgres searxng
+docker compose run --rm api alembic upgrade head
+docker compose run --rm api leadforge seed
+docker compose up -d api worker web
+```
+
+- Dashboard: <http://localhost:3000>
+- API docs: <http://localhost:8000/docs>
+- SearXNG: <http://localhost:8888>
+
+Paid providers stay disabled. To use Firecrawl Local for scraping, run it
+separately and set `FIRECRAWL_LOCAL_ENABLED=true` with
+`FIRECRAWL_LOCAL_URL=http://host.docker.internal:3002`.
+
+### Local development
+
+```bash
+cd backend
+python3.12 -m venv .venv
+uv pip install --python .venv/bin/python -e ".[dev]"
+
+export DATABASE_URL="postgresql+psycopg://leadforge:leadforge@localhost:5433/leadforge"
+.venv/bin/alembic upgrade head
+.venv/bin/leadforge seed
+.venv/bin/leadforge serve --reload      # terminal 1
+.venv/bin/leadforge worker              # terminal 2
+
+cd ../frontend
+npm install
+npm run dev                             # terminal 3
+```
+
+SearXNG must be reachable at `SEARXNG_URL` (default
+`http://localhost:8888`) with the JSON format enabled. The bundled
+`searxng/settings.yml` does that.
+
+---
+
+## CLI
+
+```bash
+leadforge serve [--reload]
+leadforge worker [--once]
+leadforge seed
+leadforge run --campaign <uuid> [--start-stage discover_people]
+leadforge run --company <uuid>
+leadforge status
+```
+
+## API
+
+Base URL `/api`. All routes except `/api/health` require `X-API-Key` when
+`ADMIN_API_KEY` is configured.
+
+Highlights:
+
+```
+GET  /api/overview
+GET  /api/companies?query=tabby&uae_only=true
+GET  /api/companies/{id}
+POST /api/companies/{id}/refresh
+GET  /api/people?company_id=...&department=quality_assurance&min_score=60
+POST /api/people/{id}/review      {"decision": "approve" | "reject"}
+POST /api/people/{id}/suppress
+POST /api/runs                    {"campaign_id": "..."} 
+POST /api/runs/{id}/cancel
+GET  /api/export/approved?format=csv
+```
+
+The full contract, including the approved-only export shape, is in
+[docs/API.md](docs/API.md).
+
+## MCP server
+
+```bash
+python -m app.mcp_server
+```
+
+Ten tools: `list_companies`, `get_company`, `list_people`, `get_person`,
+`start_discovery`, `get_run`, `export_approved`, `provider_status`, `suppress`,
+`classification_legend`. MCP clients can read and trigger discovery; approval
+still happens through the API or dashboard.
+
+---
+
+## Repo layout
+
+```
+backend/
+  app/
+    api/            FastAPI routes and schemas
+    pipeline/       stage handlers, runner, provider bundle
+    providers/      search, scraping, discovery, people, email, jobs, LLM
+    services/       normalize, titles, scoring, dedupe, site
+    models.py       SQLAlchemy models
+    mcp_server.py   MCP tools
+    cli.py          operator commands
+  alembic/          migrations
+  scripts/poc.py    ten-company proof of concept
+  tests/            unit and API tests
+frontend/           Next.js dashboard
+docs/               research, architecture, schema, API, security, POC
+searxng/            self-hosted search configuration
+docker-compose.yml
+```
+
+## Documentation
+
+| Document | Contents |
+| --- | --- |
+| [docs/RESEARCH.md](docs/RESEARCH.md) | Provider research, what was verified by test |
+| [docs/PROVIDER_COMPARISON.md](docs/PROVIDER_COMPARISON.md) | Feature and cost comparison |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, data flow, failure handling |
+| [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) | Every table and column |
+| [docs/API.md](docs/API.md) | REST and MCP contracts |
+| [docs/SECURITY.md](docs/SECURITY.md) | Threat model, scraping policy, secrets |
+| [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) | Phases and exit criteria |
+| [docs/POC_RESULTS.md](docs/POC_RESULTS.md) | Measured ten-company results |
+| [TASKS.md](TASKS.md) | What is done, what is next |
+
+## Ethics and legality
+
+- Public sources only. No login-walled pages, no CAPTCHA solving, no
+  authentication bypass.
+- `robots.txt` is honoured when `RESPECT_ROBOTS_TXT=true`, and rate limits are
+  per-host.
+- Scraped text is treated as untrusted input: it is parsed, never executed, and
+  never used to build SQL.
+- Suppression is permanent for the record and checked at export.
+- Contact data is personal data under GDPR/UAE PDPL. Deployments need a lawful
+  basis, a retention window (`RETENTION_DAYS`) and a working deletion path.
+
+## License
+
+No license file yet. Treat the code as private until one is chosen.

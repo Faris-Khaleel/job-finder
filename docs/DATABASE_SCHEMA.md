@@ -1,0 +1,291 @@
+# Database schema
+
+PostgreSQL 16 in production, SQLite in unit tests. All primary keys are UUIDs
+(`CHAR(32)` in SQLite, native `uuid` in PostgreSQL). Every mutable table has
+`created_at` and `updated_at` from `TimestampMixin`.
+
+21 tables, grouped by purpose:
+
+```
+companies ──< company_domains
+    │     └──< company_locations
+    │     └──< company_sources
+    ├──< people ──< professional_profiles
+    │        ├──< employment_history >── companies
+    │        ├──< contact_methods ──< contact_verifications
+    │        └──< campaign_contacts >── campaigns
+    ├──< job_openings
+    └──< hiring_signals
+
+discovery_runs ──< discovery_tasks
+       │
+       └──< evidence (entity_type/entity_id, polymorphic)
+       └──< provider_usage
+
+campaigns ──< campaign_companies >── companies
+suppression_list, app_settings, discovery_sources are standalone.
+```
+
+## Companies
+
+### `companies`
+
+One row per company, deduplicated by registrable domain.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | uuid | PK |
+| name | varchar(255) | display name |
+| normalized_name | varchar(255) | indexed, legal suffixes removed |
+| legal_name | varchar(255) | optional |
+| domain | varchar(255) | **unique**, registrable domain (`tabby.ai`) |
+| website_url | varchar(1024) | |
+| description | text | |
+| industry | varchar(120) | indexed |
+| company_type | varchar(80) | |
+| hq_country / hq_city | varchar | indexed |
+| employee_count | integer | |
+| employee_count_range | varchar(40) | e.g. `201-500` |
+| linkedin_url / careers_url / github_url | varchar(1024) | |
+| funding_stage / funding_total_usd / last_funding_at | | |
+| tech_stack | json | |
+| remote_hiring | boolean | |
+| confidence | float | 0–1, default 0.4 |
+| status | varchar(40) | default `discovered` |
+| review_status | varchar(40) | indexed, default `pending` |
+| notes | text | operator notes |
+| hq_evidence_url | varchar(1024) | |
+| discovered_at / last_enriched_at / last_verified_at / freshness_expires_at | timestamptz | |
+
+Why a `domain` placeholder: when a company is discovered without a domain, a
+`pending-<hash>.invalid` domain is stored so the unique constraint holds. Such
+rows are still treated as "no domain" for deduplication.
+
+### `company_domains`
+
+Additional domains owned by a company (careers subdomains, country TLDs).
+
+`id`, `company_id` → companies, `domain` (**unique**), `is_primary`,
+`source_url`, `first_seen_at`, `last_seen_at`.
+
+### `company_locations`
+
+`id`, `company_id`, `kind` (`hq`/`office`/`remote`), `label`, `city`, `country`,
+`is_uae`, `source_url`. Unique on `(company_id, city, country)`.
+
+### `company_sources`
+
+Every URL that mentioned the company.
+
+`id`, `company_id`, `discovery_source_id`, `url`, `source_type`
+(`seed`, `careers`, `about`, `search`, `job_board`), `title`, `snippet`,
+`first_seen_at`. Unique on `(company_id, url)`.
+
+## People
+
+### `people`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | uuid | PK |
+| full_name | varchar(255) | |
+| normalized_name | varchar(255) | indexed |
+| first_name / last_name | varchar(120) | |
+| current_title | varchar(255) | |
+| title_normalized | varchar(255) | |
+| current_company_id | uuid | FK companies, `SET NULL` |
+| department | varchar(40) | indexed (`engineering`, `quality_assurance`, `integration`, `human_resources`, `other`) |
+| seniority | varchar(40) | indexed (`c_level`, `vp`, `director`, `head`, `manager`, `lead`, `senior_ic`, `ic`, `unknown`) |
+| location_city / location_country | varchar | |
+| primary_profile_url / linkedin_url | varchar(1024) | |
+| github_username | varchar(120) | |
+| bio / headline | text/varchar | |
+| relevance_score | float | indexed, 0–100 |
+| confidence | float | 0–1 |
+| hiring_influence | varchar(40) | `confirmed` or `inferred` |
+| review_status | varchar(40) | indexed; `pending`, `needs_review`, `approved`, `rejected` |
+| outreach_status | varchar(40) | indexed; `not_eligible`, `needs_review`, `approved`, `suppressed` |
+| suppressed | boolean | indexed |
+| discovered_at / last_verified_at / freshness_expires_at | timestamptz | |
+
+Indexes: `(current_company_id, normalized_name)`, `(relevance_score, confidence)`.
+
+### `professional_profiles`
+
+`id`, `person_id`, `provider` (`linkedin`, `github`, `web`), `url`,
+`normalized_url` (**unique**), `headline`, `raw_payload` json,
+`discovered_at`, `last_seen_at`.
+
+Profile URL is the first deduplication key for people, before name+company.
+
+### `employment_history`
+
+`id`, `person_id`, `company_id`, `title`, `department`, `seniority`,
+`is_current` (indexed), `start_date`, `end_date`, `source_url`, `confidence`.
+
+Unique on `(person_id, company_id, title)`. Historical roles are retained; the
+current role is the one with `is_current = true`.
+
+### `contact_methods`
+
+| Column | Notes |
+| --- | --- |
+| id | PK |
+| person_id | FK people, cascade |
+| type | `email`, `phone`, `profile` |
+| value / normalized_value | indexed |
+| classification | indexed; see ordering below |
+| source_url | where the address was published |
+| provider | `public_site`, `pattern`, `hunter`, ... |
+| confidence | 0–1 |
+| is_public | whether it appeared publicly |
+| verified_at / last_checked_at | |
+
+Unique on `(person_id, type, normalized_value)`; index on
+`(type, normalized_value)` for lookups. Classification order, strongest first:
+
+```
+publicly_published > provider_verified > domain_validated > catch_all > inferred > unverified > invalid
+```
+
+### `contact_verifications`
+
+One row per check, never overwritten.
+
+`id`, `contact_method_id`, `check` (`syntax`, `disposable`, `dns`, `mx`,
+`smtp`, `catch_all`), `result` (`pass`, `fail`, `unknown`), `detail`,
+`provider`, `cost_usd`, `checked_at`.
+
+## Jobs and signals
+
+### `job_openings`
+
+`id`, `company_id`, `title`, `department`, `location`, `url`, `source`
+(`greenhouse`, `lever`, `ashby`, `pinpoint`, `careers_page`), `posted_at`,
+`is_active` (indexed), `last_seen_at`, `raw` json.
+Unique on `(company_id, url)`.
+
+### `hiring_signals`
+
+`id`, `company_id`, `kind` (`open_roles`, `funding`, `expansion`), `title`,
+`detail`, `url`, `strength` 0–1, `observed_at`.
+Unique on `(company_id, kind, url)`.
+
+## Discovery and campaigns
+
+### `discovery_sources`
+
+Registry of where discovery can look.
+
+`id`, `name` (unique), `provider`, `kind`, `base_url`, `enabled`, `config` json,
+`health_status`, `last_health_at`.
+
+### `campaigns`
+
+| Column | Notes |
+| --- | --- |
+| id | PK |
+| name | unique |
+| description | |
+| target_country | default `United Arab Emirates` |
+| target_cities / industries / keywords / target_titles | json arrays |
+| company_filters | json |
+| contacts_per_company | default 4 |
+| max_companies | default 50 |
+| enabled_providers | json |
+| discovery_frequency | `manual` by default |
+| min_confidence | default 0.55 |
+| budget_usd | optional cap |
+| scoring_config | json; may contain `weights` |
+| status | indexed, default `active` |
+| last_run_at / next_run_at | |
+
+### `campaign_companies`
+
+`id`, `campaign_id`, `company_id`, `status`, `score`, `added_at`.
+Unique on `(campaign_id, company_id)`.
+
+### `campaign_contacts`
+
+`id`, `campaign_id`, `person_id`, `company_id`, `relevance_score`,
+`confidence`, `rank`, `status` (`candidate`), `approved_at`.
+Unique on `(campaign_id, person_id)`.
+
+## Pipeline and operations
+
+### `discovery_runs`
+
+`id`, `campaign_id`, `status` (indexed: `pending`, `running`, `completed`,
+`failed`, `cancelled`), `stage`, `started_at`, `finished_at`,
+`cancel_requested`, `stats` json (`tasks_total`, `tasks_completed`,
+`tasks_failed`, `by_stage`), `error`, `triggered_by`.
+
+### `discovery_tasks`
+
+The queue.
+
+| Column | Notes |
+| --- | --- |
+| id | PK |
+| run_id | FK runs |
+| company_id | FK companies, nullable |
+| stage | indexed; one of the seven task types |
+| task_type | |
+| payload | json |
+| idempotency_key | indexed; **unique in practice** (`enqueue_task` checks it) |
+| status | indexed; `pending`, `running`, `completed`, `failed`, `skipped` |
+| attempts / max_attempts | |
+| available_at | backoff gate |
+| locked_at / locked_by | worker lease |
+| started_at / finished_at | |
+| error / result | json result holds stage counters |
+
+Indexes: `(status, available_at)` for pickup, `(run_id, stage)` for inspection.
+
+### `evidence`
+
+The audit trail. Polymorphic by `(entity_type, entity_id)`.
+
+`id`, `entity_type` (`company`, `person`, `contact`), `entity_id`, `field`
+(`domain`, `hq_city`, `title`, `email`, `relevance_score`, ...), `value`,
+`source_url`, `source_type`, `snippet`, `confidence`, `run_id`,
+`extracted_at`.
+
+Indexed on `(entity_type, entity_id)` and `(entity_type, field)`. Every exported
+record can be traced back to the page or search result that produced it.
+
+### `provider_usage`
+
+`id`, `provider`, `operation`, `run_id`, `requests`, `cost_usd`, `latency_ms`,
+`success`, `error`, `created_at`. Indexed on `(provider, created_at)`.
+Written in a separate session so accounting survives a stage rollback.
+
+### `suppression_list`
+
+`id`, `type` (`email`, `domain`, `person`, `company`), `value`,
+`normalized_value` (indexed), `reason`, `created_by`.
+Unique on `(type, normalized_value)`. Checked at export, not just at insert.
+
+### `app_settings`
+
+Key/value store for operator overrides.
+
+`key` (PK), `value` json, `updated_at`. Currently used for `overrides`
+(scoring weights, contacts per company, publish confidence, retention), so
+changing settings does not require a redeploy.
+
+## Retention and deletion
+
+- `RETENTION_DAYS` (default 365) is the policy input; `freshness_expires_at` on
+  companies and people marks stale records.
+- Deleting a person cascades to profiles, employment, contact methods and
+  verifications. Evidence rows are polymorphic and are deleted explicitly by
+  entity.
+- Suppression is permanent and survives person deletion, so a re-discovery
+  cannot resurrect an opted-out contact.
+
+## Migrations
+
+Alembic, one initial revision (`backend/alembic/versions/`). Run
+`alembic upgrade head` before starting the API or worker. Tests create the
+schema with `Base.metadata.create_all`.
