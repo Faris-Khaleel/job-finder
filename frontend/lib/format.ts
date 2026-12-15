@@ -1,0 +1,122 @@
+export function formatDateTime(value: string | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+export function relativeTime(value: string | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(value).getTime();
+  if (Number.isNaN(date)) return "—";
+  const delta = Date.now() - date;
+  const minutes = Math.round(delta / 60000);
+  if (Math.abs(minutes) < 1) return "just now";
+  if (Math.abs(minutes) < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (Math.abs(hours) < 24) return `${hours}h ago`;
+  const days = Math.round(hours / 24);
+  return `${days}d ago`;
+}
+
+export function formatDuration(start: string | null, end: string | null): string {
+  if (!start) return "—";
+  const from = new Date(start).getTime();
+  const to = end ? new Date(end).getTime() : Date.now();
+  if (Number.isNaN(from) || Number.isNaN(to)) return "—";
+  const seconds = Math.max(0, Math.round((to - from) / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}m ${seconds % 60}s`;
+}
+
+export function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
+}
+
+export function scoreTone(score: number): "high" | "mid" | "low" {
+  if (score >= 70) return "high";
+  if (score >= 45) return "mid";
+  return "low";
+}
+
+export function titleCase(value: string): string {
+  return value
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map((word) => word[0].toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+/**
+ * Display helper: a search snippet often reads "Senior QA Manager at Tabby".
+ * The company is already its own column, so strip the trailing employer to
+ * avoid showing it twice. Stored data is never modified.
+ */
+export function trimEmployer(
+  title: string | null | undefined,
+  company: string | null | undefined,
+): string {
+  if (!title) return "";
+  if (!company) return title;
+  const escaped = company.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const stripped = title.replace(new RegExp(`\\s+(?:at|@)\\s*${escaped}\\b.*$`, "i"), "").trim();
+  return stripped || title;
+}
+
+/** Runs used to store "done" after completion; render it as a state, not a stage. */
+export function stageLabel(value: string | null | undefined): string {
+  if (!value) return "—";
+  if (value === "done") return "finished";
+  return value.replace(/_/g, " ");
+}
+
+export function departmentShort(value: string): string {
+  switch (value) {
+    case "quality_assurance":
+      return "QA";
+    case "human_resources":
+      return "HR";
+    case "engineering":
+      return "Engineering";
+    case "integration":
+      return "Integration";
+    case "other":
+      return "Other";
+    default:
+      return titleCase(value);
+  }
+}
+
+export function classificationLabel(value: string | null): string {
+  switch (value) {
+    case "publicly_published":
+      return "Published";
+    case "provider_verified":
+      return "Verified";
+    case "domain_validated":
+      return "Domain valid";
+    case "catch_all":
+      return "Catch-all";
+    case "inferred":
+      return "Inferred";
+    case "invalid":
+      return "Invalid";
+    case "unavailable":
+      return "Unavailable";
+    case "unverified":
+      return "Unchecked";
+    default:
+      return value ? titleCase(value) : "No email";
+  }
+}

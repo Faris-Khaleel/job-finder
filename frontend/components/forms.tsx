@@ -1,0 +1,407 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { sendJson } from "@/lib/client";
+import type { Settings, Suppression } from "@/lib/types";
+import { formatDateTime } from "@/lib/format";
+
+function ErrorLine({ error }: { error: string | null }) {
+  return error ? <div className="alert" style={{ marginTop: 12 }}>{error}</div> : null;
+}
+
+export function CampaignForm() {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [form, setForm] = useState({
+    name: "",
+    description: "",
+    target_country: "United Arab Emirates",
+    target_cities: "Dubai, Abu Dhabi",
+    target_titles: "Head of QA, QA Manager, Engineering Manager, Head of Engineering",
+    contacts_per_company: 4,
+    max_companies: 25,
+    min_confidence: 0.55,
+  });
+
+  function field<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
+    setForm((previous) => ({ ...previous, [key]: value }));
+  }
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const payload = {
+        name: form.name.trim(),
+        description: form.description.trim() || null,
+        target_country: form.target_country,
+        target_cities: form.target_cities
+          .split(",")
+          .map((value) => value.trim())
+          .filter(Boolean),
+        target_titles: form.target_titles
+          .split(",")
+          .map((value) => value.trim())
+          .filter(Boolean),
+        contacts_per_company: Number(form.contacts_per_company),
+        max_companies: Number(form.max_companies),
+        min_confidence: Number(form.min_confidence),
+      };
+      const created = await sendJson<{ id: string }>("/campaigns", "POST", payload);
+      router.push(`/campaigns/${created.id}`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "request failed");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <div className="form-grid">
+        <div className="field grow">
+          <label htmlFor="name">Name</label>
+          <input
+            id="name"
+            className="input"
+            required
+            placeholder="UAE fintech QA leaders"
+            value={form.name}
+            onChange={(event) => field("name", event.target.value)}
+          />
+        </div>
+        <div className="field grow">
+          <label htmlFor="country">Country</label>
+          <input
+            id="country"
+            className="input"
+            value={form.target_country}
+            onChange={(event) => field("target_country", event.target.value)}
+          />
+        </div>
+      </div>
+      <div className="field" style={{ marginTop: 12 }}>
+        <label htmlFor="description">Description</label>
+        <textarea
+          id="description"
+          className="textarea"
+          placeholder="What this campaign is for and how records will be reviewed."
+          value={form.description}
+          onChange={(event) => field("description", event.target.value)}
+        />
+      </div>
+      <div className="form-grid" style={{ marginTop: 12 }}>
+        <div className="field grow">
+          <label htmlFor="cities">Cities (comma separated)</label>
+          <input
+            id="cities"
+            className="input"
+            value={form.target_cities}
+            onChange={(event) => field("target_cities", event.target.value)}
+          />
+        </div>
+        <div className="field grow">
+          <label htmlFor="titles">Target titles</label>
+          <input
+            id="titles"
+            className="input"
+            value={form.target_titles}
+            onChange={(event) => field("target_titles", event.target.value)}
+          />
+        </div>
+      </div>
+      <div className="form-grid" style={{ marginTop: 12 }}>
+        <div className="field">
+          <label htmlFor="contacts">Contacts per company</label>
+          <input
+            id="contacts"
+            className="input"
+            type="number"
+            min={1}
+            max={50}
+            value={form.contacts_per_company}
+            onChange={(event) => field("contacts_per_company", Number(event.target.value))}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="max">Max companies</label>
+          <input
+            id="max"
+            className="input"
+            type="number"
+            min={1}
+            max={500}
+            value={form.max_companies}
+            onChange={(event) => field("max_companies", Number(event.target.value))}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="confidence">Minimum confidence</label>
+          <input
+            id="confidence"
+            className="input"
+            type="number"
+            step="0.05"
+            min={0}
+            max={1}
+            value={form.min_confidence}
+            onChange={(event) => field("min_confidence", Number(event.target.value))}
+          />
+        </div>
+      </div>
+      <div className="form-actions">
+        <button className="button primary" type="submit" disabled={busy || !form.name.trim()}>
+          {busy ? "Creating…" : "Create campaign"}
+        </button>
+      </div>
+      <ErrorLine error={error} />
+    </form>
+  );
+}
+
+const WEIGHT_LABELS: Record<string, string> = {
+  department: "Department fit",
+  seniority: "Seniority",
+  employment: "Current employment",
+  geography: "Geography",
+  hiring: "Hiring signal",
+};
+
+export function SettingsForm({ settings }: { settings: Settings }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [weights, setWeights] = useState<Record<string, number>>(settings.weights);
+  const [contacts, setContacts] = useState(settings.default_contacts_per_company);
+  const [publish, setPublish] = useState(settings.min_publish_confidence);
+  const [retention, setRetention] = useState(settings.retention_days);
+
+  const total = Object.values(weights).reduce((sum, value) => sum + Number(value), 0);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    try {
+      await sendJson("/settings", "PUT", {
+        scoring_weights: weights,
+        default_contacts_per_company: Number(contacts),
+        min_publish_confidence: Number(publish),
+        retention_days: Number(retention),
+      });
+      setSaved(true);
+      router.refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "request failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <div className="field">
+        <label>Relevance weights (auto-normalised to 100)</label>
+        <div className="stack" style={{ gap: 10 }}>
+          {Object.keys(WEIGHT_LABELS).map((key) => (
+            <div key={key} className="meter-row" style={{ gridTemplateColumns: "150px minmax(0, 1fr) 90px 52px" }}>
+              <span className="label">{WEIGHT_LABELS[key]}</span>
+              <input
+                className="input"
+                type="range"
+                min={0}
+                max={100}
+                value={weights[key] ?? 0}
+                onChange={(event) =>
+                  setWeights((previous) => ({ ...previous, [key]: Number(event.target.value) }))
+                }
+              />
+              <input
+                className="input"
+                type="number"
+                min={0}
+                max={100}
+                value={weights[key] ?? 0}
+                onChange={(event) =>
+                  setWeights((previous) => ({ ...previous, [key]: Number(event.target.value) }))
+                }
+              />
+              <span className="value">{total ? Math.round(((weights[key] ?? 0) / total) * 100) : 0}%</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="form-grid" style={{ marginTop: 16 }}>
+        <div className="field">
+          <label htmlFor="contacts">Default contacts per company</label>
+          <input
+            id="contacts"
+            className="input"
+            type="number"
+            min={1}
+            max={50}
+            value={contacts}
+            onChange={(event) => setContacts(Number(event.target.value))}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="publish">Minimum publish confidence</label>
+          <input
+            id="publish"
+            className="input"
+            type="number"
+            step="0.05"
+            min={0}
+            max={1}
+            value={publish}
+            onChange={(event) => setPublish(Number(event.target.value))}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="retention">Retention (days)</label>
+          <input
+            id="retention"
+            className="input"
+            type="number"
+            min={1}
+            max={3650}
+            value={retention}
+            onChange={(event) => setRetention(Number(event.target.value))}
+          />
+        </div>
+      </div>
+
+      <div className="form-actions">
+        <button className="button primary" type="submit" disabled={busy}>
+          {busy ? "Saving…" : "Save settings"}
+        </button>
+        {saved ? <span className="badge ok">saved</span> : null}
+        <span className="faint mono" style={{ fontSize: 10.5 }}>
+          total weight {total}
+        </span>
+      </div>
+      <ErrorLine error={error} />
+    </form>
+  );
+}
+
+export function SuppressionManager({ entries }: { entries: Suppression[] }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [type, setType] = useState("email");
+  const [value, setValue] = useState("");
+  const [reason, setReason] = useState("");
+
+  async function add(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await sendJson("/suppressions", "POST", { type, value: value.trim(), reason: reason.trim() || null });
+      setValue("");
+      setReason("");
+      router.refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "request failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(id: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await sendJson(`/suppressions/${id}`, "DELETE");
+      router.refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "request failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div>
+      <form onSubmit={add} className="filters" style={{ padding: 0 }}>
+        <div className="field">
+          <label htmlFor="type">Type</label>
+          <select id="type" className="select" value={type} onChange={(event) => setType(event.target.value)}>
+            <option value="email">email</option>
+            <option value="domain">domain</option>
+            <option value="person">person</option>
+            <option value="company">company</option>
+          </select>
+        </div>
+        <div className="field grow">
+          <label htmlFor="value">Value</label>
+          <input
+            id="value"
+            className="input"
+            required
+            placeholder="name@company.com"
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+          />
+        </div>
+        <div className="field grow">
+          <label htmlFor="reason">Reason</label>
+          <input
+            id="reason"
+            className="input"
+            placeholder="unsubscribe / do not contact"
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+          />
+        </div>
+        <button className="button secondary" type="submit" disabled={busy || !value.trim()}>
+          Add
+        </button>
+      </form>
+      <ErrorLine error={error} />
+
+      {entries.length > 0 ? (
+        <div className="table-wrap" style={{ marginTop: 14 }}>
+          <table>
+            <thead>
+              <tr>
+                <th>Type</th>
+                <th>Value</th>
+                <th>Reason</th>
+                <th>Added</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {entries.map((entry) => (
+                <tr key={entry.id}>
+                  <td>
+                    <span className="badge neutral">{entry.type}</span>
+                  </td>
+                  <td className="mono">{entry.value}</td>
+                  <td className="dim">{entry.reason ?? "—"}</td>
+                  <td className="dim nowrap">{formatDateTime(entry.created_at)}</td>
+                  <td style={{ textAlign: "right" }}>
+                    <button className="button ghost small" disabled={busy} onClick={() => remove(entry.id)}>
+                      Remove
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="faint" style={{ marginTop: 14, fontSize: 12 }}>
+          No suppressions. Suppressed emails and people are excluded from every export.
+        </p>
+      )}
+    </div>
+  );
+}

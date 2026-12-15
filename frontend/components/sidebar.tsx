@@ -1,0 +1,62 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  ActivityIcon,
+  BuildingIcon,
+  GridIcon,
+  SettingsIcon,
+  TargetIcon,
+  UsersIcon,
+} from "./icons";
+
+const NAV = [
+  { href: "/", label: "Overview", icon: GridIcon },
+  { href: "/companies", label: "Companies", icon: BuildingIcon },
+  { href: "/people", label: "People", icon: UsersIcon },
+  { href: "/campaigns", label: "Campaigns", icon: TargetIcon },
+  { href: "/runs", label: "Discovery runs", icon: ActivityIcon },
+  { href: "/settings", label: "Settings", icon: SettingsIcon },
+];
+
+export function Sidebar() {
+  const pathname = usePathname();
+  return (
+    <aside className="sidebar">
+      <Link href="/" className="brand">
+        <span className="brand-mark">L</span>
+        <span className="brand-text">
+          <span className="brand-name">LeadForge</span>
+          <span className="brand-sub">contact intel</span>
+        </span>
+      </Link>
+
+      <nav className="nav" aria-label="Primary">
+        <div className="nav-label">Workspace</div>
+        {NAV.map(({ href, label, icon: Icon }) => {
+          const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+          return (
+            <Link
+              key={href}
+              href={href}
+              className={`nav-link${active ? " active" : ""}`}
+              aria-current={active ? "page" : undefined}
+              title={label}
+            >
+              <Icon />
+              <span className="nav-text">{label}</span>
+            </Link>
+          );
+        })}
+      </nav>
+
+      <div className="sidebar-foot">
+        <div>
+          <span className="dot" /> local-first
+        </div>
+        <div>no messages sent · approved only</div>
+      </div>
+    </aside>
+  );
+}
