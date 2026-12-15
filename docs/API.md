@@ -16,6 +16,23 @@ or `Authorization: Bearer <key>`. With an empty `ADMIN_API_KEY` the API is open
 server components call the API directly and browser writes go through the
 same-origin proxy `/api/proxy/[...path]`.
 
+### Rate limiting
+
+Every `/api/*` request except `GET /api/health` passes through an in-process
+sliding-window limiter keyed by the API key hash (else the client address).
+The default is **120 requests per minute** per caller
+(`API_RATE_LIMIT_PER_MINUTE`; set `0` to disable). Exceeding it returns:
+
+```
+HTTP/1.1 429 Too Many Requests
+Retry-After: 37
+
+{"detail": "rate limit exceeded"}
+```
+
+The limiter is per API process. If the API is ever scaled horizontally, move
+the counters to Postgres or Redis. `/metrics` is not rate-limited.
+
 ## Errors
 
 | Status | Meaning |
@@ -23,6 +40,7 @@ same-origin proxy `/api/proxy/[...path]`.
 | 401 | Missing or wrong API key |
 | 404 | Entity not found |
 | 422 | Validation error (Pydantic body, query bounds) |
+| 429 | Inbound rate limit exceeded; see `Retry-After` |
 | 500 | Unhandled server error; check the run/task record |
 
 Validation errors use FastAPI's standard shape:
@@ -46,6 +64,28 @@ Validation errors use FastAPI's standard shape:
 ```
 
 `status` is `degraded` when the database probe fails.
+
+### `GET /metrics` (public, Prometheus text format)
+
+Operational counters and gauges; no personal data. Scraped by Prometheus or
+read with `curl http://localhost:8000/metrics`:
+
+```
+leadforge_companies_total 10
+leadforge_people_total 40
+leadforge_people_approved_total 0
+leadforge_tasks_total{status="pending"} 0
+leadforge_tasks_total{status="running"} 0
+leadforge_tasks_total{status="failed"} 0
+leadforge_runs_active_total 0
+leadforge_provider_requests_total{provider="searxng"} 106
+leadforge_provider_cost_usd_total{provider="searxng"} 0.0
+leadforge_http_requests_total{method="GET"} 42
+leadforge_http_responses_total{status="200"} 42
+```
+
+HTTP counters reset on process start; the database gauges are read at scrape
+time.
 
 ### `GET /api/overview`
 
@@ -203,17 +243,26 @@ existing data is retained; export excludes them permanently.
   "contacts_per_company": 5,
   "max_companies": 25,
   "min_confidence": 0.55,
+  "discovery_frequency": "manual",
   "scoring_config": {"weights": {"department": 30, "seniority": 25, "employment": 20, "geography": 15, "hiring": 10}}
 }
 ```
 
+`discovery_frequency` is one of `manual`, `hourly`, `daily`, `weekly`,
+`monthly`; anything else is a `422`. `CampaignOut` includes `last_run_at` and
+`next_run_at`, and `PATCH` accepts `discovery_frequency` and `status`.
+
 ### `GET /api/campaigns/{id}` / `PATCH /api/campaigns/{id}`
 
-Update targeting, limits, weights or `status` (`active`, `paused`, `archived`).
+Update targeting, limits, weights, `discovery_frequency` or `status`
+(`active`, `paused`, `archived`).
 
 ### `POST /api/campaigns/{id}/run` → 202 `RunOut`
 
-Queues discovery and enrichment for the campaign.
+Queues discovery and enrichment for the campaign. The root task enqueues both
+newly discovered candidates and companies already attached to the campaign
+(`campaign_companies`), so a campaign run does not depend on search discovery
+finding them again.
 
 ### `GET /api/campaigns/{id}/contacts` → `CampaignContactOut[]`
 
@@ -263,6 +312,7 @@ Cooperative cancel: sets `cancel_requested`; workers skip remaining tasks.
   "weighted_defaults": {"department": 30.0, "...": "..."},
   "default_contacts_per_company": 8,
   "min_publish_confidence": 0.6,
+  "min_relevance_score": 35.0,
   "retention_days": 365,
   "provider_flags": {"searxng": true, "firecrawl_local": false, "firecrawl_cloud": false, "hunter": false, "prospeo": false, "smtp_probe": false},
   "smtp_probe_enabled": false,
@@ -278,11 +328,15 @@ Cooperative cancel: sets `cancel_requested`; workers skip remaining tasks.
   "scoring_weights": {"department": 40, "seniority": 20, "employment": 20, "geography": 10, "hiring": 10},
   "default_contacts_per_company": 6,
   "min_publish_confidence": 0.65,
+  "min_relevance_score": 40,
   "retention_days": 365
 }
 ```
 
 Weights are normalised to sum to 100. Stored in `app_settings`, so no redeploy.
+`min_relevance_score` is the campaign selection floor: people below it are not
+selected into a campaign and never become outreach-eligible. A campaign's
+`scoring_config.min_relevance_score` overrides the global value.
 
 ### `GET /api/providers` → `ProviderStatus[]`
 

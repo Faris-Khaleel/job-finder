@@ -73,8 +73,15 @@ comparison; this is adequate for a single-tenant self-hosted tool but is not
 constant-time. Do not expose the API directly to the internet without a reverse
 proxy, TLS and a stronger auth layer.
 
-**Gap:** no inbound rate limiting and no per-user accounts/RBAC. The dashboard
-and API are operator tools, not a multi-tenant service.
+**Inbound rate limiting:** `/api/*` (except `GET /api/health`) is limited per
+caller by an in-process sliding window (`API_RATE_LIMIT_PER_MINUTE`, default
+120/min; keyed by API key hash, else client address), returning `429` with
+`Retry-After`. It is not a substitute for authentication: when `ADMIN_API_KEY`
+is empty (the default for local development), anyone who can reach the port can
+read the API. Set a key and put the API behind TLS before exposing it.
+
+**Gap:** no per-user accounts/RBAC and no shared rate-limit store across
+replicas. The dashboard and API are operator tools, not a multi-tenant service.
 
 ### Over-collection and inferred data presented as fact
 
@@ -100,17 +107,45 @@ of paid services.
 
 ### Data retention and deletion
 
-`RETENTION_DAYS` and `freshness_expires_at` exist, and suppression survives
-person deletion. **Gap:** there is no scheduled purge job yet. Until one is
-added, an operator must delete stale records deliberately. This is tracked in
-`TASKS.md`; do not claim automated retention compliance.
+`backend/app/services/retention.py` implements the purge policy:
+
+- People discovered by the pipeline get `freshness_expires_at` = discovery +
+  `FRESHNESS_DAYS` (default 30). Companies get the same window on enrichment.
+- An **unreviewed** person (neither review-approved nor outreach-approved) is
+  deleted once freshness expires, or once discovered earlier than
+  `RETENTION_DAYS` (default 365), whichever comes first. Their evidence rows
+  are deleted in the same transaction.
+- An **approved** person survives freshness expiry but is deleted once older
+  than `RETENTION_DAYS` — retention is a ceiling, not indefinite consent.
+- **Suppressed** people are exempt from the short freshness purge so the
+  objection remains attached to the record, but they are still deleted at the
+  hard `RETENTION_DAYS` ceiling. The `SuppressionEntry` list entry survives
+  person deletion, so the do-not-contact decision remains.
+- Old `provider_usage` rows are deleted after `RETENTION_DAYS`; companies past
+  freshness are marked `stale` (they are not silently deleted with their jobs).
+
+The worker runs the purge on its maintenance tick
+(`WORKER_MAINTENANCE_SECONDS`, default 60 s), and an operator can run it
+manually with `leadforge purge [--dry-run] [--days N]`. Deletion is permanent;
+take a backup first.
 
 ### Supply chain
 
 Dependencies are pinned by minimum versions in `pyproject.toml` and
 `package-lock.json` for the frontend. MCP is pinned to the 2.x API. No package
-is installed from an unpinned Git URL. Running `pip-audit` / `npm audit` is
-recommended before deployment; neither is wired into CI yet.
+is installed from an unpinned Git URL. CI (`.github/workflows/ci.yml`) runs
+`ruff`, `pytest`, `pip-audit`, the frontend typecheck/build, `npm audit
+--audit-level=high`, and the browser review→approve→export script. Local
+advisories still need triage when they appear; CI only gates on known
+advisories.
+
+### Observability data
+
+`GET /metrics` exposes counts only (companies, people, approved people, task
+states, provider request/cost totals, HTTP request counts) and contains no
+names, emails, titles or URLs. It is unauthenticated like `/api/health`; if the
+API port is exposed, restrict both at the reverse proxy. Structured JSON logs
+include run/task/stage ids so incidents can be traced without logging payloads.
 
 ### Deployment
 

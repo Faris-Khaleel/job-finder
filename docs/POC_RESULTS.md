@@ -1,6 +1,7 @@
 # POC results: ten UAE companies
 
-Run: 15 December 2026, 17:28 UTC. Raw output: `docs/poc_results.json`.
+Run: 15 December 2026, 21:14 UTC (final run after the identity, title and
+description fixes). Raw output: `docs/poc_results.json`.
 This file is a description of that JSON; if they disagree, the JSON wins.
 
 Environment: macOS ARM64, 14 logical CPUs, Python 3.12.13, PostgreSQL 16 in
@@ -13,15 +14,15 @@ Docker, SearXNG on localhost:8888, Firecrawl Local on localhost:3002
 | --- | --- |
 | Companies completed | **10 / 10** |
 | Failed tasks | 0 |
-| People discovered | **40** |
-| People with an email | 40 |
-| Emails classified `domain_validated` | 40 |
+| People discovered | **35** |
+| People with an email | 35 |
+| Emails classified `domain_validated` | 35 |
 | Mailbox-verified emails | **0** |
 | Job openings captured | 116 |
-| Wall clock | **258.6 s** (25.9 s/company) |
-| Peak RSS | **163.6 MB** |
+| Wall clock | **191.8 s** (19.2 s/company) |
+| Peak RSS | **167.9 MB** |
 | Paid cost | **$0.00** |
-| Provider usage rows | 295 |
+| Provider usage rows | 302 |
 
 Two numbers need reading carefully:
 
@@ -29,27 +30,28 @@ Two numbers need reading carefully:
   a guessed `first.last@domain` address that passed syntax, DNS and MX checks.
   That makes the domain valid. It says nothing about the mailbox. A smaller,
   honest number would be "0 mailboxes confirmed".
-- **All 40 people have a target title because the stage filters on target
+- **All 35 people have a target title because the stage filters on target
   titles.** It is not an accuracy measurement; it says the filter ran.
 
 ## Per company
 
 | Company | Domain | People | Emails | Jobs | Seconds | Task failures | HQ extracted | Industry extracted |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
-| Tabby | tabby.ai | 10 | 10 | 41 | 15.4 | 0 | Dubai | Fintech |
-| Tamara | tamara.co | 0 | 0 | 39 | 48.9 | 0 | Sharjah | Fintech |
-| NymCard | nymcard.com | 3 | 3 | 4 | 16.9 | 0 | Dubai | Fintech |
-| Wio | wio.io | 5 | 5 | 0 | 20.0 | 0 | Abu Dhabi | Banking |
-| Careem | careem.com | 12 | 12 | 7 | 19.6 | 0 | Dubai | Fintech |
-| Talabat | talabat.com | 6 | 6 | 8 | 16.8 | 0 | Abu Dhabi | Logistics |
-| Property Finder | propertyfinder.ae | 0 | 0 | 0 | 18.2 | 0 | Ras Al Khaimah | Fintech |
-| Bayut | bayut.com | 1 | 1 | 0 | 58.5 | 0 | Ras Al Khaimah | Artificial Intelligence |
-| Astra Tech | astratech.ae | 3 | 3 | 17 | 26.3 | 0 | Abu Dhabi | Fintech |
-| Justlife | justlife.com | 0 | 0 | 0 | 18.0 | 0 | Abu Dhabi | Insurtech |
+| Tabby | tabby.ai | 7 | 7 | 41 | 17.4 | 0 | Dubai | Fintech |
+| Tamara | tamara.co | 0 | 0 | 39 | 14.7 | 0 | Dubai | Fintech |
+| NymCard | nymcard.com | 3 | 3 | 4 | 27.5 | 0 | Ajman | Fintech |
+| Wio | wio.io | 5 | 5 | 0 | 15.5 | 0 | Abu Dhabi | Banking |
+| Careem | careem.com | 11 | 11 | 7 | 19.3 | 0 | Dubai | Fintech |
+| Talabat | talabat.com | 5 | 5 | 8 | 16.9 | 0 | Dubai | Logistics |
+| Property Finder | propertyfinder.ae | 0 | 0 | 0 | 17.7 | 0 | Dubai | Fintech |
+| Bayut | bayut.com | 1 | 1 | 0 | 28.3 | 0 | — (not found) | — (not found) |
+| Astra Tech | astratech.ae | 2 | 2 | 17 | 17.3 | 0 | Dubai | Fintech |
+| Justlife | justlife.com | 1 | 1 | 0 | 17.2 | 0 | Dubai | Insurtech |
 
-Company evidence rows per company ranged from 7 to 12. Every company had a
-careers URL after enrichment; Astra Tech's is an RSS feed
-(`careers.astratech.ae/jobs.rss`), which is why its job count is zero.
+Company evidence rows per company ranged from 3 to 13. Every company had a
+careers URL after enrichment; Astra Tech's resolved to its job listing page
+(`careers.astratech.ae/jobs/show_more`), giving 17 postings from the generic
+careers-page parser.
 
 ## What worked
 
@@ -59,68 +61,77 @@ careers URL after enrichment; Astra Tech's is an RSS feed
   39 at Tamara and 17 at Astra Tech, from ATS feeds and careers pages. These are
   facts, not inferences.
 - **People discovery finds engineers and QA staff where LinkedIn snippets are
-  indexed.** Careem (12), Tabby (10) and Talabat (6) are useful starting points
-  for a human reviewer.
+  indexed.** Careem (11), Tabby (7), Wio (5), Talabat (5), NymCard (3),
+  Astra Tech (2), Bayut (1) and Justlife (1) are useful starting points for a
+  human reviewer.
 - **Company enrichment is cheap and reliable.** Domain, industry, careers URL
-  and LinkedIn URL were found for all ten. HQ extraction was often wrong (see
-  below), so "found" is not "correct".
-- **Cost is genuinely zero.** No API keys, no paid calls, 295 provider-usage
+  and LinkedIn URL were found for all ten. HQ extraction is now right for most
+  companies (see the remaining errors below).
+- **Cost is genuinely zero.** No API keys, no paid calls, 302 provider-usage
   rows all at $0.
 
 ## What did not work
 
 ### 1. Search-based company discovery has zero recall
 
-14 queries produced 49 candidates in 10.4 s and found **none** of the ten seed
+14 queries produced 28 candidates in 43.5 s and found **none** of the ten seed
 domains (`seed_recall: 0.0`). The candidate list is mostly job boards and
-directories: `startupjobs.ae`, `fintechcareers.com`, `ycombinator.com`,
-`michaelpage.ae`, `jooble.org`, even `microsoft.com` and `softonic.com`.
+directories. Discovery latency also varied widely between runs (10–44 s) with
+the upstream SearXNG engines.
 
 Search engines answer "UAE fintech companies" with listicles, not company home
 pages. This provider is not a usable discovery mechanism on its own. The ten
 companies in this run were seeded by name, which is why the rest of the POC
-could proceed. Fixing recall means directories and job boards as first-class
-providers, not a better query string.
+could proceed. Campaign runs now also enqueue companies already attached to
+the campaign, so a warm campaign is not blocked by this; a cold campaign still
+needs directory/job-board providers as first-class sources.
 
-### 2. Three companies produced no people
+### 2. Two companies produced no people, and yield is volatile
 
-Tamara, Property Finder and Justlife returned zero contacts. Tamara's name is a
-common first name, so profile queries surface people called Tamara rather than
-people who work there; those are correctly rejected. Property Finder and
-Justlife simply did not return profiles that named the company in the snippet.
-An empty result is recorded as empty, not filled with guesses.
+Tamara and Property Finder returned zero contacts. Justlife returned zero in
+the two earlier runs and one in the final run; Careem moved between 10 and 12
+across runs. Search-engine result sets vary between runs, so single-run counts
+should not be treated as stable.
 
-Before the title-taxonomy fix, Property Finder and Bayut did produce contacts —
-business-development and account-management roles. Those were removed because
-they do not match the campaign's engineering/QA target titles. Losing two
-low-relevance contacts is the correct outcome, but it shows that people yield
-depends heavily on what the search engine has indexed.
+Tamara's name is a common first name, so profile queries surface people called
+Tamara rather than people who work there; those are correctly rejected.
+Property Finder and Justlife profiles that did surface were mostly account,
+operations, marketing or quality-officer roles, or were explicitly located
+outside the UAE. An empty result is recorded as empty, not filled with guesses.
 
-### 3. Company identity is still name-based
+The facilities manager at Talabat ("Engineering And Maintenance Manager") and
+the Gothenburg profile at Astra Tech are no longer attached: the first is now
+classified `other`, the second is rejected by its explicit foreign location
+label. Losing low-relevance or namesake contacts is the correct outcome.
 
-Astra Tech is the UAE fintech **and** a Swedish medical-device company. Snippet
-filtering removed AstraZeneca and Astra Polymers, but a profile that literally
-says "Astra Tech · Greater Gothenburg" passes the company-token check. Three
-contacts remain; at least one is likely a Swedish namesake.
+### 3. Company identity still relies partly on name matching
 
-Name equality is not identity equality. The fix is geography/domain/legal-name
-evidence, which is tracked in `TASKS.md`, not a looser or tighter name rule.
+Astra Tech is the UAE fintech **and** a Swedish medical-device company. The
+Swedish profile ("Head of Quality Assurance Urology", location "Greater
+Gothenburg") was rejected because its snippet carried an explicit non-UAE
+location label. A profile that literally names "Astra Tech" but has no location
+label would still pass. Name equality is not identity equality; positive
+legal-name/domain evidence is tracked in `TASKS.md`.
 
-### 4. Extracted facts are sometimes wrong
+### 4. Extracted facts are still imperfect
 
-- Tamara is Dubai-based; the extractor wrote **Sharjah**.
-- Property Finder and Bayut are Dubai-based; both came out as **Ras Al Khaimah**.
-- Property Finder's industry is **Fintech**; Bayut's is **Artificial
-  Intelligence**; Justlife's is **Insurtech**; Careem's is **Fintech**; Talabat's
-  is **Logistics**.
-- Only **2 of 10** companies end up with a usable description. The extractor
-  now rejects markdown badges, image links and nav/footer copy instead of
-  storing them; the other eight have no description rather than a wrong one.
+- NymCard's HQ came out as **Ajman** (uncertain; the page text mentions it) and
+  Bayut's HQ is **missing**: none of the fetched pages yielded a UAE city.
+- Industry classifications remain weak: Property Finder is **Fintech**, Bayut is
+  **Artificial Intelligence**, Justlife is **Insurtech**, Careem is **Fintech**,
+  Talabat is **Logistics**.
+- **Descriptions: 9 of 10 companies have some text, but quality is mixed.**
+  Several are short marketing taglines or page headings rather than a factual
+  description (e.g. Tamara "Choose the way you pay…", Tabby "Money wasn’t
+  built for us…", Talabat flowers copy, Justlife "There are so many reasons to
+  love Justlife!"). Bayut has none. Junk markdown badges, image links and
+  nav/footer copy are now rejected, but the remaining taglines are not useful
+  company descriptions yet (tracked in `TASKS.md`).
 
-These are extraction errors from meta tags and page text, not provider failures.
-They are stored with evidence and confidence so a reviewer can see the source.
-The scoring model uses geography, so a wrong HQ city can depress a real
-contact's score.
+These are extraction-quality limits from meta tags and page text, not provider
+failures. They are stored with evidence and confidence so a reviewer can see
+the source. The scoring model uses geography, so a wrong HQ city can depress a
+real contact's score.
 
 ### 5. Employment "precision" is circular
 
@@ -134,25 +145,30 @@ a press release, a conference bio) or a human confirming the profile.
 
 ### 6. No mailbox verification
 
-Port 25 is blocked from this network, so SMTP RCPT probes could not run. All 40
+Port 25 is blocked from this network, so SMTP RCPT probes could not run. All 35
 addresses are `domain_validated`. Zero are `provider_verified`. A paid verifier
 or a host with port 25 would change that; the interface exists and is disabled.
 
 ## Cost per contact
 
-$0.00 of paid spend divided by 40 contacts is $0.00 per contact. That number is
+$0.00 of paid spend divided by 35 contacts is $0.00 per contact. That number is
 true and misleading: the addresses are inferred and domain-validated, not
-mailbox-verified, and the labour is a laptop running for 3.5 minutes. The useful
-cost statement is: **no marginal API cost, 26 seconds of local compute per
-company, 164 MB peak memory.**
+mailbox-verified, and the labour is a laptop running for about 3 minutes. The
+useful cost statement is: **no marginal API cost, 19 seconds of local compute per
+company, 168 MB peak memory.**
 
-## Comparison with the earlier run
+## Comparison with earlier runs
 
-An earlier run of the same harness produced 47 contacts. The difference is the
-title-taxonomy fix: "Business Development Manager", "Account Manager" and
-similar go-to-market roles no longer match engineering/QA target titles, and
-`normalize_title` no longer classifies "business development" as engineering.
-The 40-contact run is the honest one.
+| Run | Contacts | Notes |
+| --- | ---: | --- |
+| 15 Dec, before title fix | 47 | Included business-development and account-management roles |
+| 15 Dec, after title fix | 40 | Target-title filter tightened; 209.6 s |
+| 15 Dec, after location/title/description fixes | 33 | Facilities and foreign-located namesake removed |
+| 15 Dec, final after review fixes | 35 | Search-result variability; Justlife yielded 1 |
+
+The runs are not directly comparable one-to-one: search snippets vary between
+runs, and later runs apply stricter title-department and explicit-location
+filters. The final run is the honest one for the current code.
 
 ## Conclusions for the build
 
@@ -161,13 +177,13 @@ The 40-contact run is the honest one.
 2. **Do not ship search-based company discovery as the only path.** Seed lists,
    ATS boards and directories must carry discovery.
 3. **Treat people discovery as candidate generation, not truth.** The review
-   workflow is not optional.
-4. **Fix company identity before scaling.** Same-name companies corrupt the
-   dataset in a way that is hard to see later.
+   workflow is not optional; yield is volatile run to run.
+4. **Keep improving company identity.** Location labels catch the clearest
+   namesakes; positive corporate identity evidence is the next step.
 5. **Report email coverage as classifications, never as a single percentage.**
    "100% coverage" hides that every address is inferred.
-6. **Runtime is acceptable for interactive use.** ~26 s per company means a
-   50-company campaign is roughly 22 minutes single-threaded, and the queue can
+6. **Runtime is acceptable for interactive use.** ~19 s per company means a
+   50-company campaign is roughly 16 minutes single-threaded, and the queue can
    run companies in parallel.
 
 ## Reproduction

@@ -1,6 +1,6 @@
 # Tasks
 
-Status: 15 December 2026. Checked items are implemented **and** exercised by a
+Status: 16 December 2026. Checked items are implemented **and** exercised by a
 test or the POC.
 
 ## Done
@@ -49,9 +49,23 @@ test or the POC.
 - [x] Visual QA against the seeded POC API: every page screenshotted, console
       clean, tables no longer overflow at 1000 px, compact icon rail below
       1180 px, fonts self-hosted via `next/font`.
+- [x] Retention/purge service (`app/services/retention.py`) with worker tick and
+      `leadforge purge [--dry-run] [--days N]`; people get `freshness_expires_at`.
+- [x] Campaign scheduler (`app/services/scheduler.py`) on worker maintenance
+      tick for hourly/daily/weekly/monthly campaigns.
+- [x] In-process inbound API rate limiting (429 + Retry-After) and
+      `GET /metrics` Prometheus text; structured JSON logs with run/task/stage.
+- [x] Browser end-to-end script `backend/scripts/e2e_review.py` (Playwright):
+      review → approve → export CSV.
+- [x] CI workflow (`.github/workflows/ci.yml`): ruff, format check, pytest,
+      pip-audit, frontend typecheck/build, npm audit, Playwright e2e.
+- [x] Structured JSON logging with run/task/stage ids wired for
+      `leadforge serve`, `worker`, `run` and `purge`.
 - [x] Tests: normalize, titles, scoring, email, people/affiliation, dedupe,
-      queue idempotency, export gate, API smoke, SSRF,
-      description cleaning, score-breakdown decoding. **72 passing.**
+      queue idempotency, export gate, API smoke, SSRF, description cleaning,
+      score-breakdown decoding, location parsing, title cleanup, retention,
+      scheduler, rate limiting, metrics/logging, campaign attached-company
+      enqueueing. **98 passing.**
 - [x] Ten-company POC with metrics; raw JSON committed.
 - [x] Dockerfiles, Compose (postgres, searxng, api, worker, web), `.env.example`,
       `.gitignore`.
@@ -74,45 +88,64 @@ test or the POC.
 - [x] Truncated search titles lose their trailing ellipsis before storage.
 - [x] Score breakdowns are stored as JSON (and legacy `str(dict)` rows are
       still decoded), so the dashboard can always explain a score.
+- [x] Same-name company rejection with explicit non-UAE profile locations
+      (`Plats:`/`الموقع:`/`Location:` labels, Arabic city names); free-text
+      bios that mention foreign offices are not treated as locations.
+- [x] Arabic UAE cities extracted into `location_city`/`location_country`.
+- [x] Truncated titles lose dangling "at"/"@" and unclosed parentheses.
+- [x] Facilities/plant/maintenance engineering classified `other`, and
+      `matches_target_title` rejects titles outside target departments.
+- [x] Company descriptions: try every meta tag, then JSON-LD
+      `Organization.description`, then about/home paragraphs; validate prose and
+      reject markdown badges, image links, app-store CTAs and nav/footer copy.
+- [x] Company HQ extraction: JSON-LD address, then explicit
+      "headquartered/based in" evidence, then most frequent UAE city.
+- [x] Campaign selection has a configurable relevance floor
+      (`MIN_RELEVANCE_SCORE`, default 35; per-campaign override in
+      `scoring_config`) and unselected people are set `not_eligible`.
+- [x] Campaign runs enqueue companies already attached to the campaign, so a
+      run does not depend on search discovery finding them again.
+- [x] Campaign `_get_campaign` converts payload string ids to UUIDs safely
+      (previously failed on SQLite and relied on driver leniency on Postgres).
 
 ## In progress / next
 
 ### Correctness
 
-- [ ] **Company identity resolution beyond name matching.** The POC's residual
-      false positives are same-name companies in another country (Astra Tech
-      Sweden/UK vs UAE). Needs domain/geography/legal-name evidence, not a
-      looser name check.
-- [ ] **Discovery recall.** Search-based company discovery found none of the
-      ten seed companies (`seed_recall = 0.0`). Replace or supplement with
-      directory/job-board providers.
-- [ ] **Tamara, Property Finder and Justlife people yield.** All three returned
-      zero contacts in the final run. The query shape works for other companies;
-      investigate whether their profiles are indexed differently, whether the
-      name collides with a common first name (Tamara), or whether the snippet
-      rarely names the employer.
-- [ ] Separate facilities "engineering" titles from software engineering
-      (e.g. "Engineering and Maintenance Manager").
-- [ ] Score should influence campaign selection more strongly; low-relevance
-      affiliations are currently attached when a company has few people.
+- [ ] **Company identity resolution beyond location labels.** Explicit
+      non-UAE locations are now rejected, but a same-name company in another
+      country without a labelled location still relies on name matching.
+      Needs domain/legal-name evidence (registration number, LinkedIn company
+      URL, address) as a positive signal.
+- [ ] **Discovery recall.** Search-based company discovery still finds none of
+      the ten seed companies (`seed_recall = 0.0`). Campaign runs now reuse
+      attached companies, but a cold campaign still needs directory/job-board
+      providers as first-class sources.
+- [ ] **Tamara, Property Finder and Justlife people yield.** Investigated
+      16 Dec 2026: no target-title profiles in the UAE passed the filters.
+      Tamara's only match was an IC QA profile, plus a person named Tamara
+      correctly rejected; Property Finder/Justlife matches were account,
+      operations, marketing or quality-officer roles or were located outside
+      the UAE (e.g. Gothenburg, Doha). Zero yield is the target-title +
+      geography filter working, not a parsing bug. More sources (team pages,
+      conferences, press) are the real fix.
 
 ### Operations
 
-- [ ] Scheduled retention/purge job using `RETENTION_DAYS` and
-      `freshness_expires_at`.
-- [ ] Campaign scheduler consuming `discovery_frequency`/`next_run_at`.
-- [ ] Inbound API rate limiting; auth/RBAC if more than one operator.
-- [ ] Prometheus metrics endpoint and structured logs with run/task IDs.
-- [ ] Browser end-to-end test: review → approve → export.
-- [ ] CI: tests, ruff, `pip-audit`, `npm audit`, frontend build.
-- [ ] Test Docker Compose from a clean machine (only build/typecheck verified
-      so far).
+- [ ] Inbound rate limiting is in-process only; move to a shared store if the
+      API runs multiple replicas.
+- [ ] Auth/RBAC if more than one operator (still a single `ADMIN_API_KEY`).
+- [ ] Test Docker Compose from a clean machine (only `docker compose config`
+      verified locally; builds and a seeded run are untested there).
+- [ ] Playwright e2e is in CI; keep browser version pinned when renovating.
 
 ### Coverage
 
-- [ ] **Company description coverage.** Rejecting junk leaves 2 of 10 POC
-      companies with a description. Extract from the about page, JSON-LD or
-      OpenGraph (in that order) rather than falling back to page text.
+- [ ] **Description quality.** Meta tags can still yield short marketing
+      taglines (for example "Choose the way you pay..."). Prefer an about-page
+      paragraph when a meta description is under about 12 words.
+- [ ] **UAE geography from profile snippets:** only explicitly labelled
+      locations are parsed; Arabic labels are covered, more locales may appear.
 
 ### Nice to have
 
@@ -121,7 +154,6 @@ test or the POC.
 - [ ] Paid verifier path exercised (Hunter) with a test key.
 - [ ] Export adapters for a CRM/outreach tool (same approved-record contract).
 - [ ] LLM-assisted extraction behind Ollama, still evidence-first.
-- [ ] Better UAE geography extraction from profile snippets.
 
 ## Deviations from the original brief
 
@@ -139,9 +171,10 @@ test or the POC.
 - `docs/poc_results.json` `employment_precision_proxy` is derived from the same
   company-name check used for filtering, so it is **not independent
   verification**. Treat it as "affiliation string present", not ground truth.
-- Astra Tech still has three contacts, at least one of which ("Greater
-  Gothenburg") is likely a Swedish medical-device namesake. Reported in
-  `docs/POC_RESULTS.md`; fixing it needs identity resolution, not a name rule.
+- Astra Tech has two contacts in the latest POC; the Swedish medical-device
+  namesake ("Greater Gothenburg") was rejected by the location-label check.
+  Same-name companies without an explicit location label are still a risk;
+  positive legal-name/domain identity evidence is the remaining fix.
 - SMTP verification cannot run from the development network (port 25 blocked).
   All POC emails are `domain_validated`, not mailbox-verified.
 - `.env` is not created; copy `.env.example` before running Compose.

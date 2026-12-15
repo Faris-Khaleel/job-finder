@@ -88,7 +88,7 @@ round-trips without adding recoverability. The mapping is explicit:
 | `discover_people` | team-page parsing, search-profile queries, affiliation check, profile dedupe, employment rows |
 | `enrich_contacts` | published-email extraction, pattern inference, role-inbox separation, contact dedupe |
 | `verify_contacts` | syntax, disposable domain, DNS, MX, SMTP probe, catch-all, classification merge |
-| `score_contacts` | context assembly, weighted scoring, ranking, campaign selection |
+| `score_contacts` | context assembly, weighted scoring, ranking, campaign selection with a relevance floor |
 
 Each stage:
 
@@ -97,6 +97,41 @@ Each stage:
 - enqueues follow-up tasks with deterministic idempotency keys;
 - can run alone (`leadforge run --start-stage discover_people`);
 - can be retried without creating duplicates.
+
+### Company identity and geography
+
+- A profile is accepted only if its title or snippet names the company (full
+  company tokens, minus the person's own name). A person whose first name is the
+  company name (e.g. "Tamara") is rejected.
+- Same-name companies elsewhere are rejected when the snippet carries an
+  explicit LinkedIn location label (`Location:`, `Plats:`, `الموقع:` and other
+  locales) that maps outside the UAE and the profile does not mention the UAE.
+  Free-text bios that mention foreign offices ("teams located in Berlin and New
+  York") are not treated as locations. This catches Astra Tech Sweden's
+  "Greater Gothenburg" profile without a looser name check.
+- Arabic city names (دبي، أبو ظبي، الدوحة …) and labelled locations are parsed
+  into `location_city` / `location_country`; an unrecognised labelled place is
+  kept as the country when the gazetteer knows it.
+- Company HQ: JSON-LD `address` first, then explicit "headquartered in X" /
+  "based in X" evidence, then the most frequently mentioned UAE city. Scanning
+  the whole page for the first city name used to report offices or footers as HQ.
+- Titles truncated by the search engine lose a trailing ellipsis, a dangling
+  "at"/"@" and an unclosed parenthetical before storage.
+- Facilities/plant/maintenance engineering titles are classified `other`; they
+  are not software engineering and no longer match engineering target titles.
+- Company descriptions come from the first source that reads as prose: meta
+  tags (all candidates), then JSON-LD `Organization.description`, then the
+  about/home page paragraphs. Markdown badges, image links, app-store CTAs and
+  nav/footer copy are rejected. A missing description stays missing.
+
+### Campaign selection floor
+
+`score_contacts` drops people below the relevance floor before selecting
+top-N (`MIN_RELEVANCE_SCORE`, default 35; a campaign can override it in
+`scoring_config.min_relevance_score`; Settings can override globally). People
+not selected are set to `outreach_status = not_eligible`; suppression is never
+touched. This stops low-relevance affiliations being attached to a campaign just
+because a company has few people.
 
 ### Queue semantics
 
@@ -132,6 +167,30 @@ database override from Settings applies; otherwise the defaults do.
 `hiring_influence` is `confirmed` only when the person is a people manager in a
 target department **and** the company has an open role in that same department.
 Everything else is `inferred`. This is displayed verbatim in the UI.
+
+## Scheduling, retention and observability
+
+- **Campaign scheduler.** On each worker maintenance tick
+  (`WORKER_MAINTENANCE_SECONDS`, default 60 s) `schedule_due_campaigns` checks
+  active campaigns with a non-manual `discovery_frequency` (`hourly`, `daily`,
+  `weekly`, `monthly`). A campaign is due when `next_run_at` has passed, or on
+  first sight when it has never run or its last run is older than the interval.
+  A due campaign gets a run created with `triggered_by=scheduler` and its
+  `next_run_at` advances by one interval. `discover_companies` also enqueues
+  companies already attached to the campaign (`campaign_companies`), so a
+  campaign run does not depend on search discovery's poor recall.
+- **Retention.** See `docs/SECURITY.md` for the exact purge policy. People get
+  `freshness_expires_at` when discovered; companies get it on enrichment. The
+  worker tick calls `purge_expired`; `leadforge purge [--dry-run]` runs it
+  manually. Approved records survive freshness expiry until the hard
+  `RETENTION_DAYS` ceiling; suppressed people are never auto-deleted.
+- **Rate limiting.** In-process sliding window on `/api/*` except
+  `/api/health` (see `docs/API.md`).
+- **Metrics.** `GET /metrics` renders Prometheus text from database gauges
+  (counts of companies, people, approved people, task states, provider
+  requests/cost) and in-process HTTP counters. No PII.
+- **Structured logs.** `app/logging_config.py` emits one JSON object per line
+  with `run_id`, `task_id` and `stage` contextvars bound around task execution.
 
 ## Contact classification
 

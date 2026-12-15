@@ -63,7 +63,7 @@ Deliverables:
 MCP; retries do not duplicate rows; export contains only approved, eligible,
 non-suppressed people.
 
-**Status: done.** 73 tests pass. See `docs/ARCHITECTURE.md` and
+**Status: done.** 98 tests pass. See `docs/ARCHITECTURE.md` and
 `docs/DATABASE_SCHEMA.md`.
 
 ## Phase 3 — Dashboard
@@ -102,14 +102,20 @@ Work items:
 - [x] Idempotency and queue claim tests.
 - [x] Description cleaning: reject markdown badges, image-only meta values and
       nav/footer copy instead of storing them.
-- [ ] Scheduled retention/purge job driven by `RETENTION_DAYS`.
-- [ ] Inbound rate limiting and, if multi-user, authentication/RBAC.
-- [ ] Browser end-to-end test (Playwright) for the review → export flow.
-- [ ] Dependency audit in CI (`pip-audit`, `npm audit`).
-- [ ] Structured logging with run/task correlation IDs.
-- [ ] Metrics endpoint (Prometheus) for queue depth, provider latency, spend.
-- [ ] Location-aware company identity check (see POC limitation: same-name
-      companies in different countries).
+- [x] Scheduled retention/purge job driven by `RETENTION_DAYS` and
+      `freshness_expires_at` (worker tick + `leadforge purge`).
+- [x] Campaign scheduler driven by `discovery_frequency`/`next_run_at`.
+- [x] Inbound rate limiting (auth/RBAC remains single-operator `ADMIN_API_KEY`).
+- [x] Browser end-to-end test (Playwright) for the review → approve → export flow.
+- [x] Dependency audit in CI (`pip-audit`, `npm audit`), ruff, pytest, frontend build.
+- [x] Structured logging with run/task/stage correlation IDs.
+- [x] Metrics endpoint (Prometheus text) for counts, task states, provider spend.
+- [x] Location-label aware same-name company rejection and Arabic city parsing.
+- [x] Facilities/maintenance engineering titles no longer match engineering roles.
+- [x] Campaign selection relevance floor; unselected people set `not_eligible`.
+- [x] Description/HQ extraction improvements (JSON-LD, meta candidates, about paragraphs).
+- [ ] Positive legal-name/domain company identity resolution beyond location labels.
+- [ ] Shared rate-limit store if the API is scaled horizontally.
 - [ ] Backoff/jitter tuning under real engine rate limits.
 
 **Exit criteria:** no known high-severity issue in the threat model; retention
@@ -148,8 +154,9 @@ Ranked by expected value:
    attached. This is the highest-precision improvement available.
 3. **People discovery beyond LinkedIn snippets.** Conference speaker pages,
    GitHub orgs, engineering blogs, press releases. All public, all evidenced.
-4. **Campaign scheduling.** `discovery_frequency` and `next_run_at` exist but no
-   scheduler consumes them.
+4. **Multi-replica operations.** Rate limiting is process-local and campaign
+   claiming uses row locks, but shared rate-limit counters, a central metrics
+   stack and multi-operator auth/RBAC are still future work.
 5. **Better email verification.** A paid verifier or a VPS with port 25 would
    move contacts from `domain_validated` to `provider_verified`; the interface
    is already there.

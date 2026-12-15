@@ -1,17 +1,17 @@
 {
   "meta": {
-    "generated_at": "2026-12-15T17:28:49.031919+00:00",
+    "generated_at": "2026-12-15T21:14:01.936770+00:00",
     "python": "3.12.13",
     "platform": "macOS-27.2.1-arm64-arm-64bit",
     "cpu_count": 14,
     "scraping_provider": "firecrawl_local",
     "paid_providers_used": [],
-    "peak_rss_mb_at_start": 93.5
+    "peak_rss_mb_at_start": 93.2
   },
   "discovery": {
     "queries": 14,
-    "candidates": 49,
-    "seconds": 10.4,
+    "candidates": 28,
+    "seconds": 43.5,
     "seed_domains_found": [],
     "seed_recall": 0.0,
     "sample": [
@@ -41,13 +41,8 @@
         "confidence": 0.7
       },
       {
-        "name": "Gulftalent",
-        "domain": "gulftalent.com",
-        "confidence": 0.7
-      },
-      {
-        "name": "Jobs",
-        "domain": "hub71.com",
+        "name": "Fintechjobsuae",
+        "domain": "fintechjobsuae.com",
         "confidence": 0.7
       },
       {
@@ -66,19 +61,9 @@
         "confidence": 0.7
       },
       {
-        "name": "Uaeitjobs",
-        "domain": "uaeitjobs.com",
-        "confidence": 0.7
-      },
-      {
         "name": "Apptunix",
         "domain": "apptunix.com",
         "confidence": 0.65
-      },
-      {
-        "name": "Fintech Jobs UAE",
-        "domain": "fintechjobsuae.com",
-        "confidence": 0.6
       },
       {
         "name": "Jooble",
@@ -89,6 +74,21 @@
         "name": "Startup",
         "domain": "startup.jobs",
         "confidence": 0.6
+      },
+      {
+        "name": "Clutch",
+        "domain": "clutch.co",
+        "confidence": 0.55
+      },
+      {
+        "name": "Dxbstart",
+        "domain": "dxbstart.com",
+        "confidence": 0.55
+      },
+      {
+        "name": "Getuhired",
+        "domain": "getuhired.co",
+        "confidence": 0.55
       }
     ]
   },
@@ -96,23 +96,23 @@
     {
       "company": "Tabby",
       "domain": "tabby.ai",
-      "run_id": "6412fd1c-fe94-40dc-b9f7-03f3773a5238",
+      "run_id": "c384e34c-df79-4ea1-b8c0-da9cd2fe8ce7",
       "status": "completed",
-      "seconds": 15.4,
+      "seconds": 17.4,
       "tasks": 6,
       "failed_tasks": 0,
       "failure_reasons": [],
-      "people": 10,
-      "people_with_target_title": 10,
-      "linkedin_profiles": 10,
-      "emails": 10,
+      "people": 7,
+      "people_with_target_title": 7,
+      "linkedin_profiles": 7,
+      "emails": 7,
       "email_classifications": {
-        "domain_validated": 10
+        "domain_validated": 7
       },
-      "people_with_email": 10,
+      "people_with_email": 7,
       "jobs": 41,
       "company_evidence_rows": 11,
-      "employment_corroborated": 10,
+      "employment_corroborated": 7,
       "employment_precision_proxy": 1.0,
       "best_contact_classification": "domain_validated",
       "hq_city": "Dubai",
@@ -123,9 +123,9 @@
     {
       "company": "Tamara",
       "domain": "tamara.co",
-      "run_id": "8f1c756f-23dc-43cf-97c6-9913d3a663de",
+      "run_id": "d2a3e294-34a5-4e89-bda7-919661e41710",
       "status": "completed",
-      "seconds": 48.9,
+      "seconds": 14.7,
       "tasks": 6,
       "failed_tasks": 0,
       "failure_reasons": [],
@@ -136,11 +136,11 @@
       "email_classifications": {},
       "people_with_email": 0,
       "jobs": 39,
-      "company_evidence_rows": 10,
+      "company_evidence_rows": 11,
       "employment_corroborated": 0,
       "employment_precision_proxy": null,
       "best_contact_classification": null,
-      "hq_city": "Sharjah",
+      "hq_city": "Dubai",
       "industry": "Fintech",
       "careers_url": "https://tamara.co/en-ae/careers",
       "linkedin_url": "https://linkedin.com/company/tamara"
@@ -148,9 +148,9 @@
     {
       "company": "NymCard",
       "domain": "nymcard.com",
-      "run_id": "a6d7a830-8764-4c95-8ff5-1fba5cdaa685",
+      "run_id": "a0aa51f6-e6a3-470c-8b04-8af066dab416",
       "status": "completed",
-      "seconds": 16.9,
+      "seconds": 27.5,
       "tasks": 6,
       "failed_tasks": 0,
       "failure_reasons": [],
@@ -163,11 +163,11 @@
       },
       "people_with_email": 3,
       "jobs": 4,
-      "company_evidence_rows": 10,
+      "company_evidence_rows": 11,
       "employment_corroborated": 3,
       "employment_precision_proxy": 1.0,
       "best_contact_classification": "domain_validated",
-      "hq_city": "Dubai",
+      "hq_city": "Ajman",
       "industry": "Fintech",
       "careers_url": "https://nymcard.com/company/careers",
       "linkedin_url": "https://linkedin.com/company/nymcard"
@@ -175,9 +175,9 @@
     {
       "company": "Wio",
       "domain": "wio.io",
-      "run_id": "5ac6ffcd-c801-462c-9641-a9dc43951c09",
+      "run_id": "4c96942f-10f4-449a-a12c-6a1cefc8f8a9",
       "status": "completed",
-      "seconds": 20.0,
+      "seconds": 15.5,
       "tasks": 6,
       "failed_tasks": 0,
       "failure_reasons": [],
@@ -190,7 +190,7 @@
       },
       "people_with_email": 5,
       "jobs": 0,
-      "company_evidence_rows": 12,
+      "company_evidence_rows": 13,
       "employment_corroborated": 5,
       "employment_precision_proxy": 1.0,
       "best_contact_classification": "domain_validated",
@@ -202,23 +202,23 @@
     {
       "company": "Careem",
       "domain": "careem.com",
-      "run_id": "e139ef5c-d24f-4915-8135-3c65fa1f2c44",
+      "run_id": "fb868bb4-a8e4-4475-a614-2a1fc2c4a75c",
       "status": "completed",
-      "seconds": 19.6,
+      "seconds": 19.3,
       "tasks": 6,
       "failed_tasks": 0,
       "failure_reasons": [],
-      "people": 12,
-      "people_with_target_title": 12,
-      "linkedin_profiles": 12,
-      "emails": 12,
+      "people": 11,
+      "people_with_target_title": 11,
+      "linkedin_profiles": 11,
+      "emails": 11,
       "email_classifications": {
-        "domain_validated": 12
+        "domain_validated": 11
       },
-      "people_with_email": 12,
+      "people_with_email": 11,
       "jobs": 7,
       "company_evidence_rows": 10,
-      "employment_corroborated": 12,
+      "employment_corroborated": 11,
       "employment_precision_proxy": 1.0,
       "best_contact_classification": "domain_validated",
       "hq_city": "Dubai",
@@ -229,26 +229,26 @@
     {
       "company": "Talabat",
       "domain": "talabat.com",
-      "run_id": "02fa1629-8d9b-4f82-ba84-dfd392c4ec8c",
+      "run_id": "9493b4ca-dac8-4d26-8fc7-e37a3532dafe",
       "status": "completed",
-      "seconds": 16.8,
+      "seconds": 16.9,
       "tasks": 6,
       "failed_tasks": 0,
       "failure_reasons": [],
-      "people": 6,
-      "people_with_target_title": 6,
-      "linkedin_profiles": 6,
-      "emails": 6,
+      "people": 5,
+      "people_with_target_title": 5,
+      "linkedin_profiles": 5,
+      "emails": 5,
       "email_classifications": {
-        "domain_validated": 6
+        "domain_validated": 5
       },
-      "people_with_email": 6,
+      "people_with_email": 5,
       "jobs": 8,
-      "company_evidence_rows": 8,
-      "employment_corroborated": 6,
+      "company_evidence_rows": 9,
+      "employment_corroborated": 5,
       "employment_precision_proxy": 1.0,
       "best_contact_classification": "domain_validated",
-      "hq_city": "Abu Dhabi",
+      "hq_city": "Dubai",
       "industry": "Logistics",
       "careers_url": "https://careers.deliveryhero.com/talabat",
       "linkedin_url": "https://linkedin.com/company/3604171"
@@ -256,9 +256,9 @@
     {
       "company": "Property Finder",
       "domain": "propertyfinder.ae",
-      "run_id": "5bff26b3-2592-4540-8a24-b26abb70863d",
+      "run_id": "e6f5cead-48bb-480d-8f01-b6103daed3e3",
       "status": "completed",
-      "seconds": 18.2,
+      "seconds": 17.7,
       "tasks": 6,
       "failed_tasks": 0,
       "failure_reasons": [],
@@ -269,11 +269,11 @@
       "email_classifications": {},
       "people_with_email": 0,
       "jobs": 0,
-      "company_evidence_rows": 10,
+      "company_evidence_rows": 11,
       "employment_corroborated": 0,
       "employment_precision_proxy": null,
       "best_contact_classification": null,
-      "hq_city": "Ras Al Khaimah",
+      "hq_city": "Dubai",
       "industry": "Fintech",
       "careers_url": "https://propertyfinder.com/careers",
       "linkedin_url": "https://linkedin.com/company/propertyfinder-ae"
@@ -281,9 +281,9 @@
     {
       "company": "Bayut",
       "domain": "bayut.com",
-      "run_id": "2f3d0158-9087-47ab-b14e-b7f4540ac6e9",
+      "run_id": "36c8d10a-249a-4cb5-aa08-c478c13aec55",
       "status": "completed",
-      "seconds": 58.5,
+      "seconds": 28.3,
       "tasks": 6,
       "failed_tasks": 0,
       "failure_reasons": [],
@@ -296,38 +296,38 @@
       },
       "people_with_email": 1,
       "jobs": 0,
-      "company_evidence_rows": 7,
+      "company_evidence_rows": 3,
       "employment_corroborated": 1,
       "employment_precision_proxy": 1.0,
       "best_contact_classification": "domain_validated",
-      "hq_city": "Ras Al Khaimah",
-      "industry": "Artificial Intelligence",
-      "careers_url": "https://www.bayut.com/careers",
-      "linkedin_url": "https://linkedin.com/company/bayut-com"
+      "hq_city": null,
+      "industry": null,
+      "careers_url": "https://bayut.com/brokers/susan-jobs-1932633.html",
+      "linkedin_url": null
     },
     {
       "company": "Astra Tech",
       "domain": "astratech.ae",
-      "run_id": "7b2caa81-94a6-4647-aec3-ec5870c79a07",
+      "run_id": "5fd3cf77-40eb-4f9c-999d-c65f40498089",
       "status": "completed",
-      "seconds": 26.3,
+      "seconds": 17.3,
       "tasks": 6,
       "failed_tasks": 0,
       "failure_reasons": [],
-      "people": 3,
-      "people_with_target_title": 3,
-      "linkedin_profiles": 3,
-      "emails": 3,
+      "people": 2,
+      "people_with_target_title": 2,
+      "linkedin_profiles": 2,
+      "emails": 2,
       "email_classifications": {
-        "domain_validated": 3
+        "domain_validated": 2
       },
-      "people_with_email": 3,
+      "people_with_email": 2,
       "jobs": 17,
       "company_evidence_rows": 8,
-      "employment_corroborated": 3,
+      "employment_corroborated": 2,
       "employment_precision_proxy": 1.0,
       "best_contact_classification": "domain_validated",
-      "hq_city": "Abu Dhabi",
+      "hq_city": "Dubai",
       "industry": "Fintech",
       "careers_url": "https://careers.astratech.ae/jobs/show_more",
       "linkedin_url": null
@@ -335,24 +335,26 @@
     {
       "company": "Justlife",
       "domain": "justlife.com",
-      "run_id": "2c803b60-3fc6-41b3-aa47-0c3def7cb9a3",
+      "run_id": "f633252e-0f21-484f-87fe-d08f621dd90e",
       "status": "completed",
-      "seconds": 18.0,
+      "seconds": 17.2,
       "tasks": 6,
       "failed_tasks": 0,
       "failure_reasons": [],
-      "people": 0,
-      "people_with_target_title": 0,
-      "linkedin_profiles": 0,
-      "emails": 0,
-      "email_classifications": {},
-      "people_with_email": 0,
+      "people": 1,
+      "people_with_target_title": 1,
+      "linkedin_profiles": 1,
+      "emails": 1,
+      "email_classifications": {
+        "domain_validated": 1
+      },
+      "people_with_email": 1,
       "jobs": 0,
-      "company_evidence_rows": 7,
-      "employment_corroborated": 0,
-      "employment_precision_proxy": null,
-      "best_contact_classification": null,
-      "hq_city": "Abu Dhabi",
+      "company_evidence_rows": 8,
+      "employment_corroborated": 1,
+      "employment_precision_proxy": 1.0,
+      "best_contact_classification": "domain_validated",
+      "hq_city": "Dubai",
       "industry": "Insurtech",
       "careers_url": "https://career.justlife.com/",
       "linkedin_url": null
@@ -361,18 +363,18 @@
   "totals": {
     "companies": 10,
     "companies_completed": 10,
-    "people": 40,
-    "people_with_email": 40,
-    "emails": 40,
-    "emails_with_domain_or_better": 40,
+    "people": 35,
+    "people_with_email": 35,
+    "emails": 35,
+    "emails_with_domain_or_better": 35,
     "email_coverage": 1.0,
     "jobs": 116,
-    "seconds": 258.6,
-    "seconds_per_company": 25.9,
-    "peak_rss_mb": 163.6,
+    "seconds": 191.8,
+    "seconds_per_company": 19.2,
+    "peak_rss_mb": 167.9,
     "paid_cost_usd": 0.0,
     "cost_per_contact_usd": 0.0,
-    "classified_checks": 40,
-    "provider_usage_rows": 295
+    "classified_checks": 35,
+    "provider_usage_rows": 302
   }
 }

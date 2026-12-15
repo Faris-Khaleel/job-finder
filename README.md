@@ -119,13 +119,20 @@ leadforge worker [--once]
 leadforge seed
 leadforge run --campaign <uuid> [--start-stage discover_people]
 leadforge run --company <uuid>
+leadforge purge [--dry-run] [--days N]
 leadforge status
 ```
+
+The worker also runs maintenance on each tick (`WORKER_MAINTENANCE_SECONDS`,
+default 60 s): stale-task reclaim, the campaign scheduler for active
+campaigns with a non-manual `discovery_frequency`, and the retention purge.
 
 ## API
 
 Base URL `/api`. All routes except `/api/health` require `X-API-Key` when
-`ADMIN_API_KEY` is configured.
+`ADMIN_API_KEY` is configured, and are rate-limited per caller
+(`API_RATE_LIMIT_PER_MINUTE`, default 120; `429` with `Retry-After`).
+`GET /metrics` exposes Prometheus text counts (no personal data).
 
 Highlights:
 
@@ -178,6 +185,25 @@ docs/               research, architecture, schema, API, security, POC
 searxng/            self-hosted search configuration
 docker-compose.yml
 ```
+
+## Tests
+
+```bash
+cd backend
+.venv/bin/ruff check app tests scripts
+.venv/bin/python -m pytest -q              # 98 unit/API tests, in-memory SQLite
+
+cd ../frontend
+npx tsc --noEmit && npm run build
+
+# Full browser flow (needs the frontend built and Playwright Chromium installed):
+cd ../backend
+.venv/bin/python scripts/e2e_review.py
+```
+
+CI (`.github/workflows/ci.yml`) runs the backend lint/tests/`pip-audit`, the
+frontend typecheck/build/`npm audit`, and the Playwright review → approve →
+export flow.
 
 ## Documentation
 
