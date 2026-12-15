@@ -1,0 +1,1149 @@
+"""Discovery stages.
+
+Each stage is a pure-ish function of (db, providers, task) that may enqueue
+follow-up tasks. Stages are independently executable, resumable and idempotent:
+unique idempotency keys prevent duplicate work when a task is retried.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.enums import (
+    CLASSIFICATION_RANK,
+    ContactClassification,
+    Department,
+    OutreachStatus,
+    ReviewStatus,
+    Seniority,
+)
+from app.models import (
+    AppSetting,
+    Campaign,
+    CampaignCompany,
+    CampaignContact,
+    Company,
+    CompanyDomain,
+    CompanyLocation,
+    ContactMethod,
+    ContactVerification,
+    EmploymentHistory,
+    HiringSignal,
+    JobOpening,
+    Person,
+    ProfessionalProfile,
+)
+from app.pipeline.context import ProviderBundle
+from app.providers.base import DiscoveredPerson, ScrapedPage
+from app.providers.discovery import DiscoveryCriteria, SearchEngineCompanyDiscovery
+from app.providers.jobs import department_for_job, parse_jobs_from_careers_page
+from app.providers.people import profile_mentions_company
+from app.services.dedupe import (
+    add_evidence,
+    find_or_create_company,
+    find_or_create_person,
+)
+from app.services.normalize import (
+    find_uae_city,
+    is_non_company_host,
+    normalize_company_name,
+    normalize_email,
+    normalize_name,
+    normalize_url,
+)
+from app.services.scoring import ScoringContext, score_person
+from app.services.site import pick_pages
+from app.services.titles import classify_title, matches_target_title
+
+
+@dataclass
+class StageResult:
+    stats: dict[str, Any] = field(default_factory=dict)
+    next_tasks: list[dict[str, Any]] = field(default_factory=list)
+    note: str | None = None
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+# ---------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------
+
+
+def _max_evidence_confidence(db: Session, entity_type: str, entity_id, field_name: str) -> float:
+    from app.models import Evidence
+
+    rows = db.scalars(
+        select(Evidence.confidence).where(
+            Evidence.entity_type == entity_type,
+            Evidence.entity_id == entity_id,
+            Evidence.field == field_name,
+        )
+    ).all()
+    return max(rows) if rows else 0.0
+
+
+def apply_company_field(
+    db: Session,
+    company: Company,
+    field_name: str,
+    value: Any,
+    *,
+    confidence: float,
+    source_url: str | None,
+    provider: str,
+    run_id=None,
+    snippet: str = "",
+) -> bool:
+    """Write a company field only if it is new or better evidenced."""
+    if value in (None, "", []):
+        return False
+    current = getattr(company, field_name, None)
+    prior = _max_evidence_confidence(db, "company", company.id, field_name)
+    if current not in (None, "", []) and confidence < prior:
+        return False
+    if current == value:
+        return False
+    setattr(company, field_name, value)
+    add_evidence(
+        db,
+        entity_type="company",
+        entity_id=company.id,
+        field=field_name,
+        value=str(value)[:2000],
+        source_url=source_url,
+        source_type=provider,
+        snippet=snippet,
+        confidence=confidence,
+        run_id=run_id,
+    )
+    return True
+
+
+def _company_domains(db: Session, company: Company) -> list[str]:
+    domains = [company.domain]
+    rows = db.scalars(
+        select(CompanyDomain.domain).where(CompanyDomain.company_id == company.id)
+    ).all()
+    return [d for d in {*domains, *rows} if d]
+
+
+def _record_page_evidence(db: Session, company: Company, page: ScrapedPage, page_type: str, run_id):
+    add_evidence(
+        db,
+        entity_type="company",
+        entity_id=company.id,
+        field=f"page:{page_type}",
+        value=page.url,
+        source_url=page.final_url,
+        source_type=page.provider,
+        snippet=(page.title or "")[:300],
+        confidence=0.8,
+        run_id=run_id,
+    )
+
+
+def _ensure_location(
+    db: Session, company: Company, city: str | None, country: str | None, url: str | None
+):
+    if not city and not country:
+        return
+    existing = db.scalar(
+        select(CompanyLocation).where(
+            CompanyLocation.company_id == company.id,
+            CompanyLocation.city == city,
+            CompanyLocation.country == country,
+        )
+    )
+    if existing:
+        return
+    db.add(
+        CompanyLocation(
+            company_id=company.id,
+            city=city,
+            country=country,
+            is_uae=(country or "").lower() in {"united arab emirates", "uae", "ae"}
+            or city in {"Dubai", "Abu Dhabi", "Sharjah", "Ajman", "Al Ain"},
+            source_url=url,
+            kind="hq" if company.hq_city in (None, city) else "office",
+        )
+    )
+
+
+# ---------------------------------------------------------------------------
+# Stage: discover companies
+# ---------------------------------------------------------------------------
+
+
+def stage_discover_companies(db: Session, providers: ProviderBundle, task) -> StageResult:
+    payload = task.payload or {}
+    campaign = db.get(Campaign, payload.get("campaign_id")) if payload.get("campaign_id") else None
+    stats = {"queries": 0, "candidates": 0, "created": 0, "duplicates": 0, "enqueued": 0}
+
+    criteria = DiscoveryCriteria(
+        country=campaign.target_country if campaign else "United Arab Emirates",
+        cities=(
+            campaign.target_cities
+            if campaign and campaign.target_cities
+            else ["Dubai", "Abu Dhabi"]
+        ),
+        industries=(campaign.industries if campaign and campaign.industries else None),
+        keywords=(campaign.keywords if campaign else None),
+        max_companies=campaign.max_companies if campaign else 25,
+        extra_queries=(campaign.company_filters or {}).get("extra_queries") if campaign else None,
+    )
+
+    discovery = SearchEngineCompanyDiscovery(
+        providers.search, usage_recorder=providers.search.usage_recorder, run_id=task.run_id
+    )
+    candidates = discovery.discover(criteria)
+    stats["queries"] = len(discovery.build_queries(criteria))
+    stats["candidates"] = len(candidates)
+
+    campaign_limit = campaign.max_companies if campaign else 25
+    next_tasks: list[dict[str, Any]] = []
+    for candidate in candidates:
+        if stats["enqueued"] >= campaign_limit:
+            break
+        if candidate.domain and is_non_company_host(candidate.domain):
+            continue
+        company, created = find_or_create_company(
+            db,
+            name=candidate.name,
+            domain=candidate.domain,
+            website_url=candidate.url if candidate.domain else None,
+            source_url=candidate.source_url,
+            source_type=candidate.source_type,
+            confidence=candidate.confidence,
+        )
+        if created:
+            stats["created"] += 1
+        else:
+            stats["duplicates"] += 1
+            if company.confidence < candidate.confidence:
+                company.confidence = candidate.confidence
+        if campaign:
+            exists = db.scalar(
+                select(CampaignCompany).where(
+                    CampaignCompany.campaign_id == campaign.id,
+                    CampaignCompany.company_id == company.id,
+                )
+            )
+            if not exists:
+                db.add(
+                    CampaignCompany(
+                        campaign_id=campaign.id, company_id=company.id, status="discovered"
+                    )
+                )
+
+        stats["enqueued"] += 1
+        next_tasks.extend(_company_tasks(company, campaign))
+
+    db.flush()
+    return StageResult(stats=stats, next_tasks=next_tasks)
+
+
+def _company_tasks(company: Company, campaign: Campaign | None) -> list[dict[str, Any]]:
+    base = {"campaign_id": str(campaign.id) if campaign else None}
+    return [
+        {
+            "stage": "enrich_company",
+            "task_type": "enrich_company",
+            "company_id": company.id,
+            "payload": base,
+        },
+        {
+            "stage": "discover_jobs",
+            "task_type": "discover_jobs",
+            "company_id": company.id,
+            "payload": base,
+        },
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Stage: enrich company
+# ---------------------------------------------------------------------------
+
+
+def stage_enrich_company(db: Session, providers: ProviderBundle, task) -> StageResult:
+    company = db.get(Company, task.company_id)
+    if not company:
+        return StageResult(note="company missing")
+    settings = providers.settings
+    stats = {"pages_fetched": 0, "fields": 0, "people_page_links": 0}
+    pages: list[ScrapedPage] = []
+
+    homepage_url = company.website_url or f"https://{company.domain}"
+    try:
+        home = providers.fetch(homepage_url)
+    except Exception as exc:
+        return StageResult(stats={"error": str(exc)}, note="homepage fetch failed")
+    home.page_type = "home"  # type: ignore[attr-defined]
+    pages.append(home)
+    stats["pages_fetched"] += 1
+    _record_page_evidence(db, company, home, "home", task.run_id)
+
+    # Follow redirects: tabby.ai -> tabby.ai/en-AE etc.
+    if home.final_url and normalize_url(home.final_url):
+        company.website_url = home.final_url
+    # Some sites render navigation client-side, leaving a static fetch with no
+    # usable links. Use same-site search results to recover the key pages.
+    if len(home.links) < 5:
+        from urllib.parse import urlparse
+
+        site_host = urlparse(home.final_url).hostname or company.domain or ""
+        extra: list[str] = []
+        for query in (
+            f"site:{site_host} about",
+            f"site:{site_host} team",
+            f"site:{site_host} careers",
+            f"site:{site_host} contact",
+        ):
+            try:
+                for result in providers.search.search(query, limit=5):
+                    host = (urlparse(result.url).hostname or "").lower()
+                    if host == site_host or host.endswith("." + site_host):
+                        extra.append(result.url)
+            except Exception:
+                continue
+        home.links = list(dict.fromkeys([*home.links, *extra]))
+    picked = pick_pages(home.final_url, home.links, company.domain, settings.max_pages_per_company)
+    stats["people_page_links"] = len(picked)
+    for page_type, url in picked:
+        try:
+            page = providers.fetch(url)
+        except Exception:
+            continue
+        page.page_type = page_type  # type: ignore[attr-defined]
+        pages.append(page)
+        stats["pages_fetched"] += 1
+        _record_page_evidence(db, company, page, page_type, task.run_id)
+
+    # Extract company facts deterministically.
+    from app.providers.enrichment import WebsiteCompanyEnrichment
+
+    enricher = WebsiteCompanyEnrichment(
+        usage_recorder=providers.search.usage_recorder, run_id=task.run_id
+    )
+    enrich = enricher.enrich(company, pages)
+    fields = enrich.get("fields", {})
+    for field_name, value in fields.items():
+        if field_name in {"name"}:
+            continue
+        written = apply_company_field(
+            db,
+            company,
+            field_name,
+            value,
+            confidence=next(
+                (e["confidence"] for e in enrich["evidence"] if e["field"] == field_name), 0.5
+            ),
+            source_url=next(
+                (e["source_url"] for e in enrich["evidence"] if e["field"] == field_name), home.url
+            ),
+            provider="website_enrichment",
+            run_id=task.run_id,
+        )
+        stats["fields"] += int(written)
+
+    # A missing description stays missing. Dumping the whole page body here used
+    # to leak nav/footer markdown ("# #1 Super app... ![LocationPin](...)") into
+    # a field that is presented as a factual description.
+
+    for loc in enrich.get("locations", []):
+        _ensure_location(db, company, loc.get("city"), loc.get("country"), loc.get("source_url"))
+
+    company.last_enriched_at = utcnow()
+    company.last_verified_at = utcnow()
+    company.freshness_expires_at = utcnow() + timedelta(days=30)
+    if company.confidence < enrich.get("confidence", 0.4):
+        company.confidence = enrich.get("confidence", company.confidence)
+    if company.status == "discovered":
+        company.status = "enriched"
+
+    # Cache pages on the instance for the people stage in this same process;
+    # the people stage re-fetches only if absent (e.g. after a restart).
+    task.payload = {
+        **(task.payload or {}),
+        "page_urls": [(getattr(p, "page_type", "other"), p.url) for p in pages],
+    }
+    db.flush()
+    return StageResult(
+        stats=stats,
+        next_tasks=[
+            {
+                "stage": "discover_people",
+                "task_type": "discover_people",
+                "company_id": company.id,
+                "payload": {
+                    "campaign_id": (task.payload or {}).get("campaign_id"),
+                    "page_urls": task.payload["page_urls"],
+                },
+            }
+        ],
+    )
+
+
+# ---------------------------------------------------------------------------
+# Stage: discover jobs and hiring signals
+# ---------------------------------------------------------------------------
+
+
+def _external_careers_link(links: list[str], domain: str | None) -> str | None:
+    """Pick one non-aggregator careers portal linked from the careers page."""
+    from urllib.parse import urlparse
+
+    blocked = {
+        "linkedin.com",
+        "indeed.com",
+        "glassdoor.com",
+        "bayt.com",
+        "naukrigulf.com",
+        "gulftalent.com",
+        "facebook.com",
+        "twitter.com",
+        "x.com",
+        "instagram.com",
+        "youtube.com",
+    }
+    for link in links:
+        parsed = urlparse(link)
+        host = (parsed.hostname or "").lower()
+        if not host:
+            continue
+        if any(host == b or host.endswith("." + b) for b in blocked):
+            continue
+        same = domain and (host == domain or host.endswith("." + domain))
+        if same:
+            continue
+        if not (host.startswith("careers.") or host.startswith("jobs.") or ".careers." in host):
+            continue
+        # Skip direct postings; we want the board itself.
+        if re.search(r"(^|/)(job|jobs|posting|postings|detail)/", parsed.path or "", re.I):
+            continue
+        return link
+    return None
+
+
+def stage_discover_jobs(db: Session, providers: ProviderBundle, task) -> StageResult:
+    company = db.get(Company, task.company_id)
+    if not company:
+        return StageResult(note="company missing")
+    stats = {"jobs": 0, "new": 0, "ats": None}
+
+    careers_url = company.careers_url
+    careers_page: ScrapedPage | None = None
+    if careers_url:
+        try:
+            careers_page = providers.fetch(careers_url)
+        except Exception:
+            careers_page = None
+
+    if careers_page is None:
+        candidates_urls = []
+        if company.domain and ".invalid" not in company.domain:
+            candidates_urls.append(f"https://careers.{company.domain}")
+            candidates_urls.extend(
+                f"https://{company.domain}{path}"
+                for path in ("/careers", "/jobs", "/company/careers")
+            )
+        for url in candidates_urls:
+            try:
+                candidate = providers.fetch(url)
+            except Exception:
+                continue
+            if candidate.ok and len(candidate.text) > 400:
+                careers_page = candidate
+                company.careers_url = candidate.final_url
+                break
+
+    # Careers pages often hand off to a dedicated portal on another host
+    # (e.g. talabat.com/careers -> careers.deliveryhero.com/talabat).
+    if careers_page is not None:
+        portal = _external_careers_link(careers_page.links, company.domain)
+        if portal:
+            try:
+                portal_page = providers.fetch(portal)
+                if portal_page.ok:
+                    careers_page = portal_page
+                    company.careers_url = portal_page.final_url
+            except Exception:
+                pass
+
+    jobs = []
+    if providers.jobs:
+        # Some careers pages embed the board with JavaScript; a rendered pass
+        # exposes the ATS links that a static fetch cannot see.
+        from app.providers.jobs import detect_ats
+
+        has_ats = bool(careers_page and detect_ats(careers_page.html, careers_page.links))
+        if careers_page and not has_ats and providers.renderer is not None:
+            try:
+                rendered = providers.renderer.scrape(careers_page.final_url)
+                if rendered.ok:
+                    careers_page = rendered
+            except Exception:
+                pass
+        jobs = providers.jobs.discover_for_company(
+            domain=company.domain,
+            careers_url=careers_url or (careers_page.final_url if careers_page else None),
+            careers_html=careers_page.html if careers_page else "",
+            careers_links=careers_page.links if careers_page else [],
+        )
+    if not jobs and careers_page:
+        jobs = parse_jobs_from_careers_page(careers_page.html, careers_page.final_url)
+
+    if jobs and providers.jobs:
+        # identify which ATS supplied them (for reporting)
+        stats["ats"] = jobs[0].source
+
+    existing_urls = set(
+        db.scalars(select(JobOpening.url).where(JobOpening.company_id == company.id)).all()
+    )
+    for job in jobs[:500]:
+        if not job.title or not job.url:
+            continue
+        if job.url in existing_urls:
+            row = db.scalar(
+                select(JobOpening).where(
+                    JobOpening.company_id == company.id, JobOpening.url == job.url
+                )
+            )
+            if row:
+                row.last_seen_at = utcnow()
+                row.is_active = True
+            continue
+        db.add(
+            JobOpening(
+                company_id=company.id,
+                title=job.title[:255],
+                department=department_for_job(job.title),
+                location=(job.location or "")[:255] or None,
+                url=job.url[:1024],
+                source=job.source,
+                posted_at=job.posted_at,
+                raw=job.raw,
+            )
+        )
+        stats["new"] += 1
+    stats["jobs"] = len(jobs)
+
+    if jobs:
+        signal_url = careers_page.final_url if careers_page else None
+        existing_signal = db.scalar(
+            select(HiringSignal).where(
+                HiringSignal.company_id == company.id,
+                HiringSignal.kind == "job_postings",
+                HiringSignal.url == signal_url,
+            )
+        )
+        detail = ", ".join(sorted({j.title for j in jobs})[:10])[:2000]
+        strength = min(1.0, 0.4 + len(jobs) / 20)
+        if existing_signal:
+            existing_signal.title = f"{len(jobs)} open role(s)"
+            existing_signal.detail = detail
+            existing_signal.strength = strength
+            existing_signal.observed_at = utcnow()
+        else:
+            db.add(
+                HiringSignal(
+                    company_id=company.id,
+                    kind="job_postings",
+                    title=f"{len(jobs)} open role(s)",
+                    detail=detail,
+                    url=signal_url,
+                    strength=strength,
+                    observed_at=utcnow(),
+                )
+            )
+        # A UAE role is a strong signal; capture remote eligibility at company level.
+        if (
+            any("remote" in (j.location or "").lower() for j in jobs)
+            and company.remote_hiring is None
+        ):
+            company.remote_hiring = True
+        if company.status in {"discovered", "enriched"}:
+            company.status = "qualified"
+
+    db.flush()
+    return StageResult(stats=stats)
+
+
+# ---------------------------------------------------------------------------
+# Stage: discover people
+# ---------------------------------------------------------------------------
+
+
+def stage_discover_people(db: Session, providers: ProviderBundle, task) -> StageResult:
+    company = db.get(Company, task.company_id)
+    if not company:
+        return StageResult(note="company missing")
+    campaign = (
+        db.get(Campaign, (task.payload or {}).get("campaign_id"))
+        if (task.payload or {}).get("campaign_id")
+        else None
+    )
+    target_titles = campaign.target_titles if campaign and campaign.target_titles else None
+    stats = {"site_people": 0, "search_people": 0, "new": 0, "updated": 0}
+
+    # --- 1. company pages (team/leadership/about) ------------------------
+    page_urls = (task.payload or {}).get("page_urls") or []
+    pages: list[ScrapedPage] = []
+    for page_type, url in page_urls:
+        if page_type not in {"team", "about", "leadership", "home", "careers"}:
+            continue
+        try:
+            page = providers.fetch(url)
+        except Exception:
+            continue
+        page.page_type = page_type  # type: ignore[attr-defined]
+        pages.append(page)
+
+    site_candidates: list[DiscoveredPerson] = []
+    if providers.people_site and pages:
+        company._pages = pages  # type: ignore[attr-defined]
+        site_candidates = providers.people_site.discover(company, target_titles)
+    stats["site_people"] = len(site_candidates)
+
+    # --- 2. public search snippets --------------------------------------
+    search_candidates: list[DiscoveredPerson] = []
+    if providers.people_search:
+        try:
+            search_candidates = providers.people_search.discover(company, target_titles)
+        except Exception:
+            search_candidates = []
+    stats["search_people"] = len(search_candidates)
+
+    # Search results must name the company in the title/snippet. The provider
+    # already filters, and this second pass keeps the stage safe for any
+    # provider implementation, including future ones.
+    filtered_search: list[DiscoveredPerson] = [
+        person for person in search_candidates if profile_mentions_company(person, company.name)
+    ]
+
+    seen_keys: set[str] = set()
+    company_key = normalize_company_name(company.name)
+    company_tokens = {t for t in company_key.split() if len(t) > 2}
+    for candidate in [*site_candidates, *filtered_search]:
+        # Reject profiles that are really the company page or a person merely
+        # *named* like the company (e.g. "Tabby Miller" for Tabby).
+        normalized_person = normalize_name(candidate.full_name)
+        if normalized_person in company_tokens:
+            continue
+        if normalized_person.split() and normalized_person.split()[0] in company_tokens:
+            continue
+        match = classify_title(candidate.title or "")
+        if (
+            campaign
+            and campaign.target_titles
+            and not matches_target_title(candidate.title or "", campaign.target_titles)
+        ):
+            continue
+        key = normalize_name(candidate.full_name)
+        if not key or key in seen_keys:
+            continue
+        seen_keys.add(key)
+
+        person, created = find_or_create_person(
+            db,
+            full_name=candidate.full_name,
+            company=company,
+            profile_url=candidate.profile_url,
+            linkedin_url=candidate.linkedin_url,
+            title=candidate.title,
+        )
+        if created:
+            stats["new"] += 1
+        else:
+            stats["updated"] += 1
+
+        # Corroboration raises confidence; single-source profiles stay modest.
+        boosted = candidate.confidence
+        sources = db.scalars(
+            select(ProfessionalProfile).where(ProfessionalProfile.person_id == person.id)
+        ).all()
+        if len(sources) > 1:
+            boosted = min(0.92, boosted + 0.12)
+        if candidate.email:
+            boosted = min(0.95, boosted + 0.05)
+
+        if person.current_title is None or boosted > person.confidence:
+            person.current_title = candidate.title or person.current_title
+            person.title_normalized = normalize_name(candidate.title)
+        person.department = match.department.value
+        person.seniority = match.seniority.value
+        person.confidence = max(person.confidence, boosted)
+        person.headline = (candidate.snippet or person.headline or "")[:500] or None
+        city = find_uae_city(candidate.location or candidate.snippet)
+        if city and not person.location_city:
+            person.location_city = city
+            person.location_country = "United Arab Emirates"
+        if candidate.linkedin_url and not person.linkedin_url:
+            person.linkedin_url = candidate.linkedin_url
+        if candidate.email:
+            _upsert_contact(
+                db,
+                person,
+                candidate.email,
+                classification=ContactClassification.PUBLICLY_PUBLISHED.value,
+                source_url=candidate.source_url,
+                provider="people_discovery",
+                confidence=0.85,
+                is_public=True,
+            )
+        add_evidence(
+            db,
+            entity_type="person",
+            entity_id=person.id,
+            field="title",
+            value=candidate.title,
+            source_url=candidate.source_url,
+            source_type="company_site" if candidate in site_candidates else "search_snippet",
+            snippet=candidate.snippet,
+            confidence=candidate.confidence,
+            run_id=task.run_id,
+        )
+
+        current = db.scalar(
+            select(EmploymentHistory).where(
+                EmploymentHistory.person_id == person.id,
+                EmploymentHistory.company_id == company.id,
+                EmploymentHistory.is_current.is_(True),
+            )
+        )
+        if current is None:
+            db.add(
+                EmploymentHistory(
+                    person_id=person.id,
+                    company_id=company.id,
+                    title=(candidate.title or "Unknown")[:255],
+                    department=match.department.value,
+                    seniority=match.seniority.value,
+                    is_current=True,
+                    source_url=candidate.source_url,
+                    confidence=candidate.confidence,
+                )
+            )
+        elif candidate.title and candidate.confidence > current.confidence:
+            current.title = candidate.title[:255]
+            current.confidence = candidate.confidence
+            current.source_url = candidate.source_url
+
+    if stats["new"] or stats["updated"]:
+        task.payload = {**(task.payload or {}), "people_touched": True}
+    db.flush()
+    return StageResult(
+        stats=stats,
+        next_tasks=[
+            {
+                "stage": "enrich_contacts",
+                "task_type": "enrich_contacts",
+                "company_id": company.id,
+                "payload": {
+                    "campaign_id": (task.payload or {}).get("campaign_id"),
+                    "page_urls": page_urls,
+                },
+            }
+        ],
+    )
+
+
+def _upsert_contact(
+    db: Session,
+    person: Person,
+    email: str,
+    *,
+    classification: str,
+    source_url: str | None,
+    provider: str,
+    confidence: float,
+    is_public: bool,
+) -> ContactMethod:
+    normalized = normalize_email(email)
+    if not normalized:
+        raise ValueError(f"invalid email {email}")
+    existing = db.scalar(
+        select(ContactMethod).where(
+            ContactMethod.person_id == person.id,
+            ContactMethod.type == "email",
+            ContactMethod.normalized_value == normalized,
+        )
+    )
+    rank_new = CLASSIFICATION_RANK[ContactClassification(classification)]
+    if existing:
+        rank_old = CLASSIFICATION_RANK[ContactClassification(existing.classification)]
+        if rank_new > rank_old or (rank_new == rank_old and confidence > existing.confidence):
+            existing.classification = classification
+            existing.source_url = source_url or existing.source_url
+            existing.provider = provider
+            existing.confidence = confidence
+        existing.is_public = existing.is_public or is_public
+        return existing
+    method = ContactMethod(
+        person_id=person.id,
+        type="email",
+        value=normalized,
+        normalized_value=normalized,
+        classification=classification,
+        source_url=source_url,
+        provider=provider,
+        confidence=confidence,
+        is_public=is_public,
+    )
+    db.add(method)
+    db.flush()
+    return method
+
+
+# ---------------------------------------------------------------------------
+# Stage: enrich + verify contacts
+# ---------------------------------------------------------------------------
+
+
+def stage_enrich_contacts(db: Session, providers: ProviderBundle, task) -> StageResult:
+    company = db.get(Company, task.company_id)
+    if not company:
+        return StageResult(note="company missing")
+    stats = {"people": 0, "public_emails": 0, "inferred": 0}
+
+    # Collect published addresses from the company's pages once.
+    known_emails: list[dict[str, str]] = []
+    page_urls = (task.payload or {}).get("page_urls") or []
+    if not page_urls:
+        # rebuild from evidence so the stage works after a restart
+        from app.models import Evidence
+
+        rows = db.scalars(
+            select(Evidence).where(
+                Evidence.entity_type == "company",
+                Evidence.entity_id == company.id,
+                Evidence.field.like("page:%"),
+            )
+        ).all()
+        page_urls = [(row.field.split(":", 1)[1], row.value or "") for row in rows]
+    for page_type, url in page_urls:
+        if page_type not in {"team", "about", "contact", "home", "careers"}:
+            continue
+        try:
+            page = providers.fetch(url)
+        except Exception:
+            continue
+        from app.services.normalize import extract_emails
+
+        for email in [*extract_emails(page.html), *extract_emails(page.text)]:
+            known_emails.append({"email": email, "source_url": page.url})
+
+    people = db.scalars(select(Person).where(Person.current_company_id == company.id)).all()
+    for person in people:
+        stats["people"] += 1
+        if providers.public_email:
+            for candidate in providers.public_email.enrich(person, company, known_emails):
+                _upsert_contact(
+                    db,
+                    person,
+                    candidate.value,
+                    classification=candidate.classification,
+                    source_url=candidate.source_url,
+                    provider=candidate.provider,
+                    confidence=candidate.confidence,
+                    is_public=True,
+                )
+                stats["public_emails"] += 1
+        if providers.pattern_email:
+            existing = db.scalars(
+                select(ContactMethod).where(ContactMethod.person_id == person.id)
+            ).all()
+            if not any(m.classification != ContactClassification.INVALID.value for m in existing):
+                for candidate in providers.pattern_email.enrich(person, company, known_emails):
+                    _upsert_contact(
+                        db,
+                        person,
+                        candidate.value,
+                        classification=candidate.classification,
+                        source_url=candidate.source_url,
+                        provider=candidate.provider,
+                        confidence=candidate.confidence,
+                        is_public=False,
+                    )
+                    stats["inferred"] += 1
+    db.flush()
+    return StageResult(
+        stats=stats,
+        next_tasks=[
+            {
+                "stage": "verify_contacts",
+                "task_type": "verify_contacts",
+                "company_id": company.id,
+                "payload": {"campaign_id": (task.payload or {}).get("campaign_id")},
+            }
+        ],
+    )
+
+
+def stage_verify_contacts(db: Session, providers: ProviderBundle, task) -> StageResult:
+    company = db.get(Company, task.company_id)
+    if not company:
+        return StageResult(note="company missing")
+    stats = {"checked": 0, "verified": 0, "domain_validated": 0, "invalid": 0, "catch_all": 0}
+
+    methods = db.scalars(
+        select(ContactMethod)
+        .join(Person, Person.id == ContactMethod.person_id)
+        .where(Person.current_company_id == company.id, ContactMethod.type == "email")
+    ).all()
+    for method in methods:
+        if method.last_checked_at and (utcnow() - method.last_checked_at) < timedelta(days=30):
+            continue
+        outcome = providers.verifier.verify(method.value)
+        stats["checked"] += 1
+        rank_new = CLASSIFICATION_RANK[ContactClassification(outcome.classification)]
+        rank_old = CLASSIFICATION_RANK[ContactClassification(method.classification)]
+        # Never downgrade published evidence to a weaker verdict unless invalid.
+        if outcome.classification == ContactClassification.INVALID.value or rank_new > rank_old:
+            method.classification = outcome.classification
+        method.last_checked_at = utcnow()
+        if method.classification == ContactClassification.PROVIDER_VERIFIED.value:
+            method.verified_at = utcnow()
+            stats["verified"] += 1
+        elif method.classification == ContactClassification.DOMAIN_VALIDATED.value:
+            stats["domain_validated"] += 1
+        elif method.classification == ContactClassification.INVALID.value:
+            stats["invalid"] += 1
+        elif method.classification == ContactClassification.CATCH_ALL.value:
+            stats["catch_all"] += 1
+        for check in outcome.checks:
+            db.add(
+                ContactVerification(
+                    contact_method_id=method.id,
+                    check=check.get("check", "unknown"),
+                    result=str(check.get("result", ""))[:40],
+                    detail=check.get("detail"),
+                    provider=outcome.provider,
+                    cost_usd=outcome.cost_usd,
+                )
+            )
+    db.flush()
+    return StageResult(
+        stats=stats,
+        next_tasks=[
+            {
+                "stage": "score_contacts",
+                "task_type": "score_contacts",
+                "company_id": company.id,
+                "payload": {"campaign_id": (task.payload or {}).get("campaign_id")},
+            }
+        ],
+    )
+
+
+# ---------------------------------------------------------------------------
+# Stage: score contacts
+# ---------------------------------------------------------------------------
+
+
+def _open_jobs_context(db: Session, company: Company) -> tuple[int, dict[str, int], float]:
+    jobs = db.scalars(
+        select(JobOpening).where(
+            JobOpening.company_id == company.id, JobOpening.is_active.is_(True)
+        )
+    ).all()
+    by_dept: dict[str, int] = {}
+    for job in jobs:
+        dept = job.department or "other"
+        by_dept[dept] = by_dept.get(dept, 0) + 1
+    signal = db.scalar(
+        select(HiringSignal)
+        .where(HiringSignal.company_id == company.id)
+        .order_by(HiringSignal.observed_at.desc())
+    )
+    return len(jobs), by_dept, signal.strength if signal else 0.0
+
+
+def _operator_overrides(db: Session) -> dict[str, Any]:
+    row = db.get(AppSetting, "overrides")
+    return dict(row.value) if row and row.value else {}
+
+
+def stage_score_contacts(db: Session, providers: ProviderBundle, task) -> StageResult:
+    payload = task.payload or {}
+    campaign = db.get(Campaign, payload.get("campaign_id")) if payload.get("campaign_id") else None
+    company = db.get(Company, task.company_id)
+    if not company:
+        return StageResult(note="company missing")
+
+    stats = {"scored": 0, "selected": 0, "eligible": 0}
+    total_jobs, jobs_by_dept, signal_strength = _open_jobs_context(db, company)
+    ctx = ScoringContext(
+        target_cities=list(campaign.target_cities or []) if campaign else [],
+        target_country=campaign.target_country if campaign else "United Arab Emirates",
+        company_country=company.hq_country,
+        company_city=company.hq_city,
+        open_jobs_total=total_jobs,
+        open_jobs_by_department=jobs_by_dept,
+        hiring_signal_strength=signal_strength,
+    )
+    weights = (
+        (campaign.scoring_config or {}).get("weights")
+        if campaign and campaign.scoring_config
+        else None
+    )
+    overrides = _operator_overrides(db)
+    if not weights:
+        weights = overrides.get("scoring_weights") or providers.settings.weights()
+
+    people = db.scalars(select(Person).where(Person.current_company_id == company.id)).all()
+    scored: list[tuple[float, Person, Any]] = []
+    for person in people:
+        if person.suppressed:
+            continue
+        dept = Department(person.department)
+        seniority = Seniority(person.seniority)
+        match = classify_title(person.current_title or "")
+        breakdown = score_person(
+            department=dept,
+            seniority=seniority,
+            employment_confidence=person.confidence,
+            city=person.location_city,
+            country=person.location_country,
+            is_people_manager=match.is_people_manager,
+            ctx=ctx,
+            weights=weights,
+        )
+        person.relevance_score = round(breakdown.total, 2)
+        person.hiring_influence = breakdown.hiring_influence
+        person.review_status = (
+            ReviewStatus.NEEDS_REVIEW.value
+            if person.review_status == ReviewStatus.PENDING.value
+            else person.review_status
+        )
+        add_evidence(
+            db,
+            entity_type="person",
+            entity_id=person.id,
+            field="relevance_score",
+            value=str(breakdown.total),
+            source_url=None,
+            source_type="scoring",
+            snippet=json.dumps(breakdown.as_dict()),
+            confidence=0.9,
+            run_id=task.run_id,
+        )
+        scored.append((breakdown.total, person, breakdown))
+        stats["scored"] += 1
+
+    scored.sort(key=lambda item: item[0], reverse=True)
+    per_company = (
+        campaign.contacts_per_company
+        if campaign
+        else int(
+            overrides.get(
+                "default_contacts_per_company",
+                providers.settings.default_contacts_per_company,
+            )
+        )
+    )
+    selected = _select_contacts(scored, per_company)
+    stats["selected"] = len(selected)
+
+    if campaign:
+        for rank, (total, person, _) in enumerate(selected, start=1):
+            existing = db.scalar(
+                select(CampaignContact).where(
+                    CampaignContact.campaign_id == campaign.id,
+                    CampaignContact.person_id == person.id,
+                )
+            )
+            if existing:
+                existing.relevance_score = total
+                existing.confidence = person.confidence
+                existing.rank = rank
+                continue
+            db.add(
+                CampaignContact(
+                    campaign_id=campaign.id,
+                    person_id=person.id,
+                    company_id=company.id,
+                    relevance_score=total,
+                    confidence=person.confidence,
+                    rank=rank,
+                    status="candidate",
+                )
+            )
+        # Anything not selected stays not_eligible for outreach this run.
+        selected_ids = {person.id for _, person, _ in selected}
+        for _, person, _ in scored:
+            if (
+                person.id not in selected_ids
+                and person.outreach_status == OutreachStatus.NOT_ELIGIBLE.value
+            ):
+                continue
+
+    for _, person, _ in selected:
+        methods = db.scalars(
+            select(ContactMethod).where(ContactMethod.person_id == person.id)
+        ).all()
+        best_rank = max(
+            (CLASSIFICATION_RANK[ContactClassification(m.classification)] for m in methods),
+            default=0,
+        )
+        has_channel = best_rank >= CLASSIFICATION_RANK[ContactClassification.DOMAIN_VALIDATED]
+        if person.review_status == ReviewStatus.APPROVED.value and has_channel:
+            person.outreach_status = OutreachStatus.APPROVED.value
+            stats["eligible"] += 1
+        else:
+            person.outreach_status = OutreachStatus.NEEDS_REVIEW.value
+
+    db.flush()
+    return StageResult(stats=stats)
+
+
+def _select_contacts(
+    scored: list[tuple[float, Person, Any]], limit: int
+) -> list[tuple[float, Person, Any]]:
+    if limit <= 0:
+        return []
+    selected = scored[:limit]
+    if len(selected) < 3:
+        return selected
+    # Ensure a recruiter/HR contact is represented when one is credible.
+    has_hr = any(
+        p.department == Department.HUMAN_RESOURCES.value and score >= 35 for score, p, _ in selected
+    )
+    if not has_hr:
+        hr = next(
+            (
+                item
+                for item in scored
+                if item[1].department == Department.HUMAN_RESOURCES.value and item[0] >= 35
+            ),
+            None,
+        )
+        if hr and hr not in selected:
+            selected = [*selected[: limit - 1], hr]
+    return selected[:limit]
+
+
+# ---------------------------------------------------------------------------
+# Registry
+# ---------------------------------------------------------------------------
+
+STAGES: dict[str, Callable[[Session, ProviderBundle, Any], StageResult]] = {
+    "discover_companies": stage_discover_companies,
+    "enrich_company": stage_enrich_company,
+    "discover_jobs": stage_discover_jobs,
+    "discover_people": stage_discover_people,
+    "enrich_contacts": stage_enrich_contacts,
+    "verify_contacts": stage_verify_contacts,
+    "score_contacts": stage_score_contacts,
+}

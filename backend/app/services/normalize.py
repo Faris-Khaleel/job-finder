@@ -1,0 +1,426 @@
+"""Normalisation helpers: domains, URLs, names, e-mail addresses, locations.
+
+Everything here is deterministic and dependency-light so it can be unit tested
+without network access. Scraped text is treated as untrusted input: helpers
+only extract bounded, typed values and never execute or interpret instructions
+found in content.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+
+import tldextract
+
+_extractor = tldextract.TLDExtract(suffix_list_urls=())
+
+# Hosts that are never a company's own domain (aggregators / social networks).
+NON_COMPANY_HOSTS = {
+    "linkedin.com",
+    "facebook.com",
+    "twitter.com",
+    "x.com",
+    "instagram.com",
+    "youtube.com",
+    "crunchbase.com",
+    "glassdoor.com",
+    "indeed.com",
+    "wikipedia.org",
+    "medium.com",
+    "github.com",
+    "github.io",
+    "angel.co",
+    "wellfound.com",
+    "g2.com",
+    "bloomberg.com",
+    "reuters.com",
+    "techcrunch.com",
+    "forbes.com",
+    "thenationalnews.com",
+    "gulfnews.com",
+    "khaleejtimes.com",
+    "arabianbusiness.com",
+    "zawya.com",
+    "wamda.com",
+    "magnitt.com",
+    "bayt.com",
+    "naukrigulf.com",
+    "dubizzle.com",
+    "google.com",
+    "searx.be",
+    "bing.com",
+    "duckduckgo.com",
+    "tracxn.com",
+    "pitchbook.com",
+    "cbinsights.com",
+    "dnb.com",
+    "zoominfo.com",
+    "apollo.io",
+    "signalhire.com",
+    "rocketreach.co",
+    "lusha.com",
+    "hunter.io",
+    "bit.ly",
+    "linktr.ee",
+    "notion.site",
+    "wordpress.com",
+    "blogspot.com",
+    "substack.com",
+    "apple.com",
+    "play.google.com",
+    "apps.apple.com",
+}
+
+# TLDs that are country-code second levels; registrable domain is 3 labels.
+_MULTI_LEVEL = {"co.uk", "com.au", "co.in", "com.br", "co.jp", "com.sg", "co.za", "com.tr"}
+
+TRACKING_PARAMS = {
+    "utm_source",
+    "utm_medium",
+    "utm_campaign",
+    "utm_term",
+    "utm_content",
+    "gclid",
+    "fbclid",
+    "ref",
+    "ref_src",
+    "trk",
+    "trackingid",
+    "mc_cid",
+    "mc_eid",
+}
+
+LEGAL_SUFFIXES = {
+    "llc",
+    "ltd",
+    "limited",
+    "inc",
+    "incorporated",
+    "corp",
+    "corporation",
+    "co",
+    "company",
+    "gmbh",
+    "ag",
+    "sa",
+    "sas",
+    "bv",
+    "nv",
+    "plc",
+    "pte",
+    "pty",
+    "fz",
+    "fzco",
+    "fzllc",
+    "dmcc",
+    "lcc",
+    "sole",
+    "establishment",
+    "holding",
+    "holdings",
+    "group",
+}
+
+
+def normalize_domain(value: str | None) -> str | None:
+    """Return the registrable domain (``www.`` stripped, lower-case)."""
+    if not value:
+        return None
+    raw = value.strip()
+    if not raw:
+        return None
+    if "://" not in raw:
+        raw = "http://" + raw
+    try:
+        host = (urlparse(raw).hostname or "").lower().strip(".")
+    except ValueError:
+        return None
+    if not host:
+        return None
+    if host.startswith("www."):
+        host = host[4:]
+    ext = _extractor(host)
+    if not ext.domain or not ext.suffix:
+        return host if "." in host else None
+    suffix = ext.suffix
+    if f"{ext.domain}.{suffix}" in ("co.uk",):
+        return host
+    if f"{ext.domain}.{suffix}" in _MULTI_LEVEL:
+        return (
+            f"{ext.subdomain}.{ext.domain}.{suffix}".strip(".")
+            if ext.subdomain
+            else f"{ext.domain}.{suffix}"
+        )
+    return f"{ext.domain}.{suffix}"
+
+
+def is_non_company_host(domain: str | None) -> bool:
+    if not domain:
+        return True
+    d = domain.lower()
+    return any(d == bad or d.endswith("." + bad) for bad in NON_COMPANY_HOSTS)
+
+
+def normalize_url(url: str | None, keep_query: bool = False) -> str | None:
+    if not url:
+        return None
+    url = url.strip()
+    if not url:
+        return None
+    if not url.startswith(("http://", "https://")):
+        url = "https://" + url
+    try:
+        parts = urlparse(url)
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    if not host:
+        return None
+    scheme = "https"
+    path = re.sub(r"/+", "/", parts.path or "/")
+    if path != "/":
+        path = path.rstrip("/")
+    query = ""
+    if keep_query and parts.query:
+        pairs = [
+            (k, v)
+            for k, v in parse_qsl(parts.query, keep_blank_values=True)
+            if k.lower() not in TRACKING_PARAMS
+        ]
+        pairs.sort()
+        query = urlencode(pairs)
+    return urlunparse((scheme, host, path or "/", "", query, ""))
+
+
+def normalize_email(value: str | None) -> str | None:
+    if not value:
+        return None
+    email = value.strip().strip(".,;:<>()[]\"'").lower()
+    if email.startswith("mailto:"):
+        email = email[7:]
+    if "@" not in email:
+        return None
+    local, _, domain = email.rpartition("@")
+    if not local or not domain:
+        return None
+    domain = normalize_domain(domain) or domain
+    return f"{local}@{domain}"
+
+
+EMAIL_RE = re.compile(
+    r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,24}",
+)
+
+# Role/shared inboxes are not people. They are still useful as company channels.
+ROLE_PREFIXES = {
+    "info",
+    "hello",
+    "contact",
+    "support",
+    "sales",
+    "team",
+    "careers",
+    "jobs",
+    "hr",
+    "press",
+    "media",
+    "admin",
+    "office",
+    "enquiries",
+    "inquiries",
+    "help",
+    "billing",
+    "legal",
+    "privacy",
+    "marketing",
+    "partnerships",
+    "recruitment",
+    "talent",
+    "noreply",
+    "no-reply",
+    "donotreply",
+}
+
+
+def extract_emails(text: str) -> list[str]:
+    seen: list[str] = []
+    for match in EMAIL_RE.findall(text or ""):
+        email = normalize_email(match)
+        if (
+            email
+            and email not in seen
+            and not email.endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"))
+        ):
+            seen.append(email)
+    return seen
+
+
+def is_role_email(email: str) -> bool:
+    local = email.split("@", 1)[0].lower()
+    return local in ROLE_PREFIXES or local.startswith(("info+", "noreply+"))
+
+
+def strip_diacritics(value: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", value) if not unicodedata.combining(c))
+
+
+def normalize_name(value: str | None) -> str:
+    if not value:
+        return ""
+    value = strip_diacritics(value).lower()
+    value = re.sub(r"[^a-z0-9\s\-']", " ", value)
+    value = re.sub(r"\s+", " ", value).strip()
+    return value
+
+
+def normalize_company_name(value: str | None) -> str:
+    name = normalize_name(value)
+    if not name:
+        return ""
+    tokens = [t for t in name.split(" ") if t]
+    while tokens and tokens[-1] in LEGAL_SUFFIXES:
+        tokens.pop()
+    while tokens and tokens[0] in {"the"}:
+        tokens.pop(0)
+    return " ".join(tokens)
+
+
+def split_name(full_name: str) -> tuple[str, str]:
+    cleaned = re.sub(r"\s+", " ", (full_name or "").strip())
+    cleaned = re.sub(r"\b(mr|mrs|ms|dr|eng|prof)\.?\s+", "", cleaned, flags=re.I)
+    parts = cleaned.split(" ")
+    if len(parts) == 1:
+        return parts[0], ""
+    return parts[0], " ".join(parts[1:])
+
+
+def name_from_email(email: str) -> str | None:
+    local = email.split("@", 1)[0]
+    local = re.sub(r"[0-9]+", "", local)
+    parts = [p for p in re.split(r"[._\-+]", local) if p]
+    if len(parts) < 2:
+        return None
+    return " ".join(p.capitalize() for p in parts[:3])
+
+
+UAE_CITIES = {
+    "dubai": "Dubai",
+    "abu dhabi": "Abu Dhabi",
+    "sharjah": "Sharjah",
+    "ajman": "Ajman",
+    "ras al khaimah": "Ras Al Khaimah",
+    "fujairah": "Fujairah",
+    "umm al quwain": "Umm Al Quwain",
+    "al ain": "Al Ain",
+}
+
+UAE_MARKERS = {
+    "uae",
+    "u.a.e",
+    "united arab emirates",
+    "emirates",
+    "dubai",
+    "abu dhabi",
+    "sharjah",
+    "ajman",
+    "ras al khaimah",
+    "fujairah",
+    "umm al quwain",
+    "al ain",
+    "difc",
+    "adgm",
+    "dmcc",
+}
+
+
+def find_uae_city(text: str | None) -> str | None:
+    if not text:
+        return None
+    low = text.lower()
+    for key, canonical in sorted(UAE_CITIES.items(), key=lambda kv: -len(kv[0])):
+        if re.search(rf"\b{re.escape(key)}\b", low):
+            return canonical
+    return None
+
+
+def mentions_uae(text: str | None) -> bool:
+    if not text:
+        return False
+    low = f" {text.lower()} "
+    return any(re.search(rf"[^a-z]{re.escape(m)}[^a-z]", low) for m in UAE_MARKERS)
+
+
+def domain_root_label(domain: str) -> str:
+    return (domain or "").split(".")[0]
+
+
+def company_slug_candidates(name: str) -> list[str]:
+    base = normalize_company_name(name).replace(" ", "")
+    if not base:
+        return []
+    return [base, f"{base}hq", f"{base}global", f"{base}uae"]
+
+
+def clean_text(value: str | None, limit: int = 4000) -> str:
+    if not value:
+        return ""
+    text = re.sub(r"<[^>]+>", " ", value)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:limit]
+
+
+# Markdown/HTML fragments that frequently arrive inside meta descriptions and
+# "about" copy. They are presentation syntax, not prose.
+_MD_IMAGE = re.compile(r"!\s*\[[^\]]*\]\([^)]*\)")
+_MD_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+_MD_MARKUP = re.compile(r"(?m)^#{1,6}\s*|[*_`~]{2,}")
+_HTTP = re.compile(r"https?://\S+")
+_SPACES = re.compile(r"\s+")
+_UI_COPY = (
+    "where would you like",
+    "set my location",
+    "we couldn't find",
+    "we couldn’t find",
+    "try a different search",
+    "skip to content",
+    "subscribe to our newsletter",
+    "download the app",
+    "cookie",
+    "all rights reserved",
+)
+
+
+def clean_description(value: str | None, limit: int = 600) -> str | None:
+    """Return a prose description, or None when the text is not prose.
+
+    Websites put image links, navigation labels and app-store badges into
+    ``og:description`` often enough that storing the raw value produced fields
+    like ``![](https://cdn.../hero.svg)``. Missing is better than junk: this
+    keeps a description only when it reads like sentences a human wrote.
+    """
+    if not value:
+        return None
+    text = _MD_IMAGE.sub(" ", value)
+    text = _MD_LINK.sub(r"\1", text)
+    text = _MD_MARKUP.sub(" ", text)
+    text = _HTTP.sub(" ", text)
+    text = _SPACES.sub(" ", text).strip(" -|•·–—")
+    # Drop the leading "#" of a markdown heading (#1 Super app...).
+    text = re.sub(r"^#+\s*", "", text)
+    if len(text) < 40:
+        return None
+    letters = sum(ch.isalpha() for ch in text)
+    if letters / len(text) < 0.65:
+        return None
+    if len(text.split()) < 8:
+        return None
+    lowered = text.lower()
+    if sum(marker in lowered for marker in _UI_COPY) >= 2:
+        return None
+    if len(text) > limit:
+        text = text[:limit].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+    return text
