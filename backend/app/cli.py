@@ -58,10 +58,9 @@ SEED_COMPANIES = [
 
 
 def _configure_logging(verbose: bool = False) -> None:
-    logging.basicConfig(
-        level=logging.DEBUG if verbose else logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
+    from app.logging_config import configure_logging
+
+    configure_logging(logging.DEBUG if verbose else logging.INFO, json_format=True)
 
 
 @app.command()
@@ -74,7 +73,16 @@ def serve(
     """Run the API server."""
     import uvicorn
 
-    uvicorn.run("app.main:app", host=host, port=port, reload=reload, log_level="info")
+    _configure_logging()
+    # Keep our JSON handler instead of uvicorn's default text formatter.
+    uvicorn.run(
+        "app.main:app",
+        host=host,
+        port=port,
+        reload=reload,
+        log_level="info",
+        log_config=None,
+    )
 
 
 @app.command()
@@ -93,10 +101,23 @@ def worker(
         db = SessionLocal()
         try:
             now = time.monotonic()
-            if now - last_reclaim > 60:
+            if now - last_reclaim > settings.worker_maintenance_seconds:
+                from app.services.retention import purge_expired
+                from app.services.scheduler import schedule_due_campaigns
+
                 reclaimed = reclaim_stale_tasks(db)
                 if reclaimed:
                     console.print(f"reclaimed {reclaimed} stale task(s)")
+                scheduled = schedule_due_campaigns(db)
+                if scheduled:
+                    console.print(f"scheduled {len(scheduled)} campaign run(s)")
+                purged = purge_expired(db)
+                if purged.people_deleted or purged.provider_usage_deleted:
+                    console.print(
+                        f"purged {purged.people_deleted} stale people, "
+                        f"{purged.provider_usage_deleted} usage rows"
+                    )
+                db.commit()
                 last_reclaim = now
             did_work = process_next(db, worker_id)
             if did_work:
@@ -173,6 +194,31 @@ def seed() -> None:
         db.commit()
         total = db.scalar(select(func.count(Company.id))) or 0
         console.print(f"seeded {created} new company/companies ({total} total)")
+    finally:
+        db.close()
+
+
+@app.command()
+def purge(
+    days: int | None = typer.Option(None, help="Override RETENTION_DAYS"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Report without deleting"),
+) -> None:
+    """Delete stale/unretained people, old evidence and old provider usage."""
+    _configure_logging()
+    from app.services.retention import purge_expired
+
+    db = SessionLocal()
+    try:
+        report = purge_expired(db, retention_days=days, dry_run=dry_run)
+        if not dry_run:
+            db.commit()
+        prefix = "would purge" if dry_run else "purged"
+        console.print(
+            f"{prefix}: {report.people_deleted} people, "
+            f"{report.evidence_rows_deleted} evidence rows, "
+            f"{report.provider_usage_deleted} provider-usage rows; "
+            f"{report.companies_marked_stale} companies marked stale"
+        )
     finally:
         db.close()
 

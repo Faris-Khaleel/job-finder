@@ -865,6 +865,9 @@ def get_settings_api(db: Session = Depends(get_db)) -> SettingsOut:
         min_publish_confidence=float(
             overrides.get("min_publish_confidence", settings.min_publish_confidence)
         ),
+        min_relevance_score=float(
+            overrides.get("min_relevance_score", settings.min_relevance_score)
+        ),
         retention_days=int(overrides.get("retention_days", settings.retention_days)),
         provider_flags=settings.provider_flags(),
         smtp_probe_enabled=settings.smtp_probe_enabled,

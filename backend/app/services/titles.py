@@ -31,6 +31,19 @@ _RULES: list[tuple[Department, str]] = [
         r"\b(quality assurance|quality engineering|quality|qa|qe|sdet|"
         r"test automation|automation qa|testing)\b",
     ),
+    # --- Non-software engineering ----------------------------------------
+    # Facilities/plant/maintenance roles are engineering only in the building
+    # sense; they are not software engineering and should not match an
+    # engineering-leadership campaign.
+    (
+        Department.OTHER,
+        r"\b(facilities|facility|plant|hvac|civil|mechanical|electrical|"
+        r"building services|field service)\b"
+        r"|\b(?:maintenance|facility|facilities|plant)\s+"
+        r"(?:manager|engineer|engineering|technician|supervisor|director|head)\b"
+        r"|\b(?:manager|director|head|supervisor|technician)\s+"
+        r"(?:of\s+)?(?:maintenance|facilities|plant)\b",
+    ),
     # --- Integration ------------------------------------------------------
     (
         Department.INTEGRATION,
@@ -40,8 +53,8 @@ _RULES: list[tuple[Department, str]] = [
     # --- HR / talent ------------------------------------------------------
     (
         Department.HUMAN_RESOURCES,
-        r"\b(talent acquisition|recruit|recruiter|recruitment|talent partner|"
-        r"people partner|hr business partner|human resources|people operations|"
+        r"\b(talent acquisition|recruit|recruiter|recruitment|recruiting|talent partner|"
+        r"people partner|hr business partner|hrbp|human resources|people operations|"
         r"talent management|hr)\b",
     ),
     # --- Engineering ------------------------------------------------------
@@ -111,7 +124,9 @@ _DEPT_KEYWORDS: list[tuple[Department, re.Pattern[str]]] = [
     (
         Department.HUMAN_RESOURCES,
         re.compile(
-            r"\b(hr|human resources|talent|recruit|recruitment|people|staffing|hiring)\b", re.I
+            r"\b(hr|hrbp|human resources|talent|recruit|recruiting|recruitment|"
+            r"people|staffing|hiring)\b",
+            re.I,
         ),
     ),
     (
@@ -319,8 +334,18 @@ def matches_target_title(title: str, target_titles: list[str] | None) -> bool:
     if not title:
         return False
     current = normalize_title(title)
+    title_department = classify_title(title).department
     targets = target_titles or DEFAULT_TARGET_TITLES
     for target in targets:
+        # A title in an unrelated department ("Engineering and Maintenance
+        # Manager", "Head of Marketing") is not a target even when its words
+        # overlap a target phrase. Custom targets outside the built-in
+        # departments (e.g. "Head of Product") still match their own department.
+        if (
+            title_department not in TARGET_DEPARTMENTS
+            and title_department != classify_title(target).department
+        ):
+            continue
         key = normalize_title(target)
         variants = TITLE_SYNONYMS.get(target.strip().lower(), [key])
         for variant in variants:

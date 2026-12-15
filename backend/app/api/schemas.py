@@ -207,6 +207,9 @@ class EvidenceOut(ORMModel):
 # --- campaigns -------------------------------------------------------------
 
 
+DiscoveryFrequency = Literal["manual", "hourly", "daily", "weekly", "monthly"]
+
+
 class CampaignCreate(BaseModel):
     name: str
     description: str | None = None
@@ -219,7 +222,7 @@ class CampaignCreate(BaseModel):
     max_companies: int = Field(default=25, ge=1, le=500)
     min_confidence: float = Field(default=0.55, ge=0, le=1)
     scoring_config: dict[str, Any] | None = None
-    discovery_frequency: str = "manual"
+    discovery_frequency: DiscoveryFrequency = "manual"
 
 
 class CampaignUpdate(BaseModel):
@@ -233,6 +236,7 @@ class CampaignUpdate(BaseModel):
     max_companies: int | None = Field(default=None, ge=1, le=500)
     min_confidence: float | None = Field(default=None, ge=0, le=1)
     scoring_config: dict[str, Any] | None = None
+    discovery_frequency: DiscoveryFrequency | None = None
     status: Literal["active", "paused", "archived"] | None = None
 
 
@@ -249,8 +253,10 @@ class CampaignOut(ORMModel):
     max_companies: int
     min_confidence: float
     scoring_config: dict[str, Any] | None = None
+    discovery_frequency: str
     status: str
     last_run_at: datetime | None = None
+    next_run_at: datetime | None = None
     created_at: datetime
 
 
@@ -350,6 +356,7 @@ class SettingsOut(BaseModel):
     weighted_defaults: dict[str, float]
     default_contacts_per_company: int
     min_publish_confidence: float
+    min_relevance_score: float
     retention_days: int
     provider_flags: dict[str, Any]
     smtp_probe_enabled: bool
@@ -361,6 +368,7 @@ class SettingsUpdate(BaseModel):
     scoring_weights: dict[str, float] | None = None
     default_contacts_per_company: int | None = Field(default=None, ge=1, le=50)
     min_publish_confidence: float | None = Field(default=None, ge=0, le=1)
+    min_relevance_score: float | None = Field(default=None, ge=0, le=100)
     retention_days: int | None = Field(default=None, ge=1, le=3650)
 
 

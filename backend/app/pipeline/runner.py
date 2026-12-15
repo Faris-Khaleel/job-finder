@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import time
 import traceback
 import uuid
@@ -15,6 +16,7 @@ from app.pipeline.context import ProviderBundle, build_providers
 from app.pipeline.stages import STAGES, StageResult
 
 ROOT_STAGE = "discover_companies"
+logger = logging.getLogger("leadforge.pipeline")
 
 
 def utcnow() -> datetime:
@@ -144,6 +146,17 @@ def execute_task(
     task: DiscoveryTask,
     providers: ProviderBundle | None = None,
 ) -> StageResult | None:
+    from app.logging_config import log_context
+
+    with log_context(run_id=str(task.run_id), task_id=str(task.id), stage=task.stage):
+        return _execute_task(db, task, providers)
+
+
+def _execute_task(
+    db: Session,
+    task: DiscoveryTask,
+    providers: ProviderBundle | None = None,
+) -> StageResult | None:
     run = db.get(DiscoveryRun, task.run_id)
     if run and run.cancel_requested:
         task.status = "skipped"
@@ -164,6 +177,7 @@ def execute_task(
         return None
 
     providers = providers or build_providers(run_id=task.run_id)
+    logger.info("task started", extra={"extra_fields": {"company_id": str(task.company_id or "")}})
     try:
         result = handler(db, providers, task)
         for follow in result.next_tasks:
@@ -181,8 +195,10 @@ def execute_task(
         task.error = None
         db.commit()
         _update_run_stats(db, task, result.stats, success=True)
+        logger.info("task completed", extra={"extra_fields": {"stats": result.stats}})
         return result
     except Exception as exc:
+        logger.exception("task failed: %s", exc)
         db.rollback()
         task = db.get(DiscoveryTask, task.id)
         settings = get_settings()

@@ -24,10 +24,12 @@ from app.providers.base import (
 )
 from app.services.normalize import (
     find_uae_city,
+    is_outside_uae_location,
     normalize_company_name,
     normalize_email,
     normalize_name,
     normalize_url,
+    parse_profile_location,
 )
 from app.services.titles import classify_title, matches_target_title
 
@@ -83,7 +85,13 @@ _TAIL_ELLIPSIS = re.compile(r"\s*(?:\.{2,}|\u2026)\s*$")
 
 
 def _strip_tail_ellipsis(value: str) -> str:
-    return _TAIL_ELLIPSIS.sub("", value)
+    text = _TAIL_ELLIPSIS.sub("", value)
+    # A truncated role can end in a dangling connector or an unclosed
+    # parenthetical: "Head of QA at ...", "Engineering Manager at Astra Tech (Botim ...".
+    text = re.sub(r"\s+(?:at|@|for|with|in)\s*$", "", text, flags=re.I)
+    if text.count("(") > text.count(")"):
+        text = text[: text.rfind("(")].rstrip(" ,-@")
+    return text.strip()
 
 
 def is_person_name(value: str) -> bool:
@@ -109,6 +117,15 @@ def company_affinity_tokens(company_name: str) -> list[str]:
     """
     normalized = normalize_company_name(company_name)
     return [token for token in normalized.split() if len(token) >= 3]
+
+
+_UAE_COUNTRIES = {"united arab emirates", "uae", "ae", ""}
+
+
+def company_is_uae(company: Any) -> bool:
+    """True unless the company is explicitly known to be based elsewhere."""
+    country = (getattr(company, "hq_country", None) or "").strip().lower()
+    return country in _UAE_COUNTRIES
 
 
 def profile_mentions_company(person: DiscoveredPerson, company_name: str) -> bool:
@@ -347,6 +364,11 @@ class SearchProfilePeopleDiscovery(PeopleDiscoveryProvider):
                     continue
                 if not profile_mentions_company(person, name):
                     continue
+                # A profile that explicitly places the person outside the UAE is
+                # usually a same-name company elsewhere (e.g. Astra Tech in
+                # Sweden, not the UAE fintech). Only labelled locations count.
+                if company_is_uae(company) and is_outside_uae_location(result.snippet):
+                    continue
                 key = person.full_name.lower()
                 if key not in found or person.confidence > found[key].confidence:
                     found[key] = person
@@ -379,9 +401,10 @@ def parse_profile_result(title: str, snippet: str, url: str) -> DiscoveredPerson
         role = re.sub(r"\s+-\s+.*$", "", role).strip()
         if not role or len(role) > 160:
             return None
-        location = find_uae_city(snippet)
+        parsed_location = parse_profile_location(snippet)
+        uae_city = find_uae_city(snippet)
         confidence = 0.42
-        if location:
+        if uae_city:
             confidence += 0.05
         return DiscoveredPerson(
             full_name=name,
@@ -391,12 +414,15 @@ def parse_profile_result(title: str, snippet: str, url: str) -> DiscoveredPerson
             source_url=url,
             snippet=snippet[:500],
             confidence=confidence,
-            location=location,
+            location=uae_city,
+            location_country=parsed_location.country if parsed_location else None,
+            location_is_uae=parsed_location.is_uae if parsed_location else None,
         )
 
     # Non-LinkedIn public bios: "Jane Doe - CTO at Acme" in title.
     parts = [_clean(p) for p in _PERSON_TITLE_SPLIT.split(title) if _clean(p)]
     if len(parts) >= 2 and is_person_name(parts[0]) and _TITLE_WORDS.search(parts[1]):
+        parsed_location = parse_profile_location(snippet)
         return DiscoveredPerson(
             full_name=parts[0],
             title=parts[1][:160],
@@ -405,6 +431,8 @@ def parse_profile_result(title: str, snippet: str, url: str) -> DiscoveredPerson
             snippet=snippet[:500],
             confidence=0.38,
             location=find_uae_city(snippet),
+            location_country=parsed_location.country if parsed_location else None,
+            location_is_uae=parsed_location.is_uae if parsed_location else None,
         )
     return None
 

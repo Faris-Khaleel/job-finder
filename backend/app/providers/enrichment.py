@@ -6,6 +6,7 @@ guessed; the evidence table records where each value came from.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 from urllib.parse import urlparse
@@ -143,6 +144,157 @@ def meta_content(html: str, names: list[str]) -> str | None:
     return None
 
 
+def meta_contents(html: str, names: list[str]) -> list[str]:
+    """All values for the given meta names, in priority order (duplicates kept)."""
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html[:600_000], "lxml")
+    values: list[str] = []
+    for name in names:
+        tags = soup.find_all("meta", attrs={"property": name}) + soup.find_all(
+            "meta", attrs={"name": name}
+        )
+        for tag in tags:
+            content = tag.get("content")
+            if content:
+                cleaned = " ".join(content.split())
+                if cleaned:
+                    values.append(cleaned)
+    return values
+
+
+def _iter_jsonld_objects(data: Any):
+    if isinstance(data, dict):
+        yield data
+        for key in ("@graph", "mainEntity", "mainEntityOfPage"):
+            if key in data:
+                yield from _iter_jsonld_objects(data[key])
+    elif isinstance(data, list):
+        for item in data:
+            yield from _iter_jsonld_objects(item)
+
+
+def jsonld_objects(html: str) -> list[dict[str, Any]]:
+    """Parse schema.org JSON-LD blocks. Malformed blocks are ignored."""
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html[:600_000], "lxml")
+    objects: list[dict[str, Any]] = []
+    for script in soup.find_all(
+        "script", attrs={"type": re.compile(r"application/ld\+json", re.I)}
+    ):
+        raw = script.string or script.get_text() or ""
+        try:
+            data = json.loads(raw)
+        except (ValueError, TypeError):
+            continue
+        objects.extend(_iter_jsonld_objects(data))
+    return objects
+
+
+def jsonld_descriptions(html: str) -> list[str]:
+    """Organization/Website descriptions from JSON-LD, most specific first."""
+    ranked: list[tuple[int, str]] = []
+    for obj in jsonld_objects(html):
+        description = obj.get("description")
+        if not isinstance(description, str) or len(description) < 20:
+            continue
+        types = obj.get("@type")
+        if isinstance(types, str):
+            types = [types]
+        types = {str(t).lower() for t in (types or [])}
+        priority = 0 if types & {"organization", "corporation", "localbusiness"} else 1
+        ranked.append((priority, " ".join(description.split())))
+    ranked.sort(key=lambda item: item[0])
+    return [text for _, text in ranked]
+
+
+def jsonld_address(html: str) -> tuple[str | None, str | None]:
+    """(city, country) from an organization's schema.org address, if present."""
+    for obj in jsonld_objects(html):
+        types = obj.get("@type")
+        if isinstance(types, str):
+            types = [types]
+        if types and not {str(t).lower() for t in types} & {
+            "organization",
+            "corporation",
+            "localbusiness",
+        }:
+            continue
+        address = obj.get("address")
+        if isinstance(address, dict):
+            locality = address.get("addressLocality")
+            country = address.get("addressCountry")
+            if isinstance(country, dict):
+                country = country.get("name")
+            city = find_uae_city(str(locality)) if locality else None
+            return city, _normalize_country(country)
+    return None, None
+
+
+_COUNTRY_ALIASES = {
+    "ae": "United Arab Emirates",
+    "are": "United Arab Emirates",
+    "uae": "United Arab Emirates",
+    "u.a.e.": "United Arab Emirates",
+    "u.a.e": "United Arab Emirates",
+    "united arab emirates": "United Arab Emirates",
+}
+
+
+def _normalize_country(value: Any) -> str | None:
+    if not value:
+        return None
+    text = " ".join(str(value).split())
+    return _COUNTRY_ALIASES.get(text.lower(), text)
+
+
+# Phrases that introduce a headquarters, checked before falling back to the
+# most frequently mentioned UAE city. Scanning the whole page for the first
+# city name picks offices, footers and "also in" lists by accident.
+_HQ_PATTERNS = [
+    (
+        r"(?:headquartered|head[- ]?quartered|head office|registered office|"
+        r"main office|our headquarters|hq)\s+(?:is\s+)?(?:in|at|:)?\s*([^.;\n]{0,80})"
+    ),
+    r"(?:based|located)\s+(?:in|at)\s+([^.;\n]{0,80})",
+]
+
+
+def find_headquarters_city(text: str) -> str | None:
+    """Best-effort HQ city: explicit "headquartered in X" first, then frequency.
+
+    When an explicit headquarters phrase names a non-UAE place (e.g. "based in
+    London, with offices in Dubai") the answer is None; the later Dubai office
+    is not the HQ.
+    """
+    if not text:
+        return None
+    explicit_seen = False
+    for pattern in _HQ_PATTERNS:
+        for match in re.finditer(pattern, text, re.I):
+            explicit_seen = True
+            segment = re.split(r",|\s+(?:and|with|but)\s+", match.group(1), maxsplit=1)[0]
+            city = find_uae_city(segment)
+            if city:
+                return city
+    if explicit_seen:
+        return None
+    counts: dict[str, int] = {}
+    low = text.lower()
+    from app.services.normalize import UAE_CITIES
+
+    for key, canonical in UAE_CITIES.items():
+        if not key.isascii():
+            continue
+        count = len(re.findall(rf"\b{re.escape(key)}\b", low))
+        if count:
+            counts[canonical] = counts.get(canonical, 0) + count
+    if counts:
+        return max(counts.items(), key=lambda kv: kv[1])[0]
+    return None
+
+
 class WebsiteCompanyEnrichment(CompanyEnrichmentProvider):
     """Extract structured company facts from its own pages."""
 
@@ -186,14 +338,36 @@ class WebsiteCompanyEnrichment(CompanyEnrichmentProvider):
             )
 
         # --- description ---------------------------------------------------
-        description = meta_content(
+        # Try every source in order and keep the first that reads as prose.
+        # A single junk og:description must not hide a good JSON-LD or about
+        # page description.
+        description = None
+        description_source = home
+        description_confidence = 0.7
+        for candidate in meta_contents(
             home.html, ["og:description", "description", "twitter:description"]
-        )
-        if not description and by_type.get("about"):
-            description = _first_paragraph(by_type["about"][0].text)
-        description = clean_description(description)
+        ):
+            description = clean_description(candidate)
+            if description:
+                break
+        if not description:
+            for candidate in jsonld_descriptions(home.html):
+                description = clean_description(candidate)
+                if description:
+                    description_confidence = 0.65
+                    break
+        if not description:
+            for page in [*by_type.get("about", []), *by_type.get("home", [])]:
+                for candidate in _prose_chunks(page.text):
+                    description = clean_description(candidate)
+                    if description:
+                        description_source = page
+                        description_confidence = 0.55 if page is not home else 0.5
+                        break
+                if description:
+                    break
         if description:
-            add("description", description, home, 0.7)
+            add("description", description, description_source, description_confidence)
 
         # --- name from og:site_name ---------------------------------------
         site_name = meta_content(home.html, ["og:site_name"])
@@ -206,8 +380,10 @@ class WebsiteCompanyEnrichment(CompanyEnrichmentProvider):
             add("industry", industries[0], home, 0.55)
 
         # --- locations -----------------------------------------------------
-        city = find_uae_city(all_text)
-        country = "United Arab Emirates" if city or mentions_uae(all_text) else None
+        city, country = jsonld_address(home.html)
+        city = city or find_headquarters_city(all_text)
+        if not country:
+            country = "United Arab Emirates" if city or mentions_uae(all_text) else None
         if city:
             add("hq_city", city, home, 0.5)
         if country:
@@ -298,11 +474,21 @@ def _snippet(text: str, needle: str, width: int = 240) -> str:
 
 
 def _first_paragraph(text: str) -> str | None:
-    for chunk in re.split(r"\n{2,}|(?<=[.!?])\s{2,}", text or ""):
+    for chunk in _prose_chunks(text):
         clean = " ".join(chunk.split())
         if 80 <= len(clean) <= 800:
             return clean
     return None
+
+
+def _prose_chunks(text: str) -> list[str]:
+    """Split extracted page text into paragraph-sized chunks, bounded."""
+    chunks: list[str] = []
+    for raw in re.split(r"\n+|(?<=[.!?])\s{2,}", text or ""):
+        clean = " ".join(raw.split())
+        if 40 <= len(clean) <= 1200:
+            chunks.append(clean)
+    return chunks[:60]
 
 
 def _find_link(links: list[str], pattern: str) -> str | None:

@@ -138,3 +138,20 @@ def test_parse_score_breakdown_accepts_json_and_legacy_python_repr() -> None:
         assert parsed["weights"]["department"] == 30
     assert parse_score_breakdown("not a breakdown") is None
     assert parse_score_breakdown("") is None
+
+
+def test_select_contacts_applies_relevance_floor_and_hr_exception() -> None:
+    from app.models import Campaign, Person
+    from app.pipeline.stages import _min_relevance_score, _select_contacts
+
+    eng = Person(full_name="Eng One", department=Department.ENGINEERING.value)
+    low = Person(full_name="Low Fit", department=Department.ENGINEERING.value)
+    hr = Person(full_name="Recruiter", department=Department.HUMAN_RESOURCES.value)
+    scored = [(80.0, eng, None), (20.0, low, None), (40.0, hr, None)]
+
+    selected = _select_contacts(scored, 5, min_score=35.0)
+    assert [p.full_name for _, p, _ in selected] == ["Eng One", "Recruiter"]
+    assert _select_contacts(scored, 5, min_score=90.0) == []
+
+    campaign = Campaign(name="Floor", scoring_config={"min_relevance_score": 55})
+    assert _min_relevance_score(campaign, {}, type("S", (), {"min_relevance_score": 35.0})()) == 55

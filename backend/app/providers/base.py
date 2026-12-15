@@ -95,6 +95,8 @@ class DiscoveredPerson:
     linkedin_url: str | None = None
     email: str | None = None
     location: str | None = None
+    location_country: str | None = None
+    location_is_uae: bool | None = None
 
 
 @dataclass

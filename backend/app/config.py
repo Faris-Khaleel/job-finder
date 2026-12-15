@@ -76,8 +76,12 @@ class Settings(BaseSettings):
     # --- governance -------------------------------------------------------
     min_publish_confidence: float = 0.55
     default_contacts_per_company: int = 4
+    min_relevance_score: float = 35.0
     retention_days: int = 365
+    freshness_days: int = 30
     rate_limit_per_minute: int = 30
+    api_rate_limit_per_minute: int = 120
+    worker_maintenance_seconds: float = 60.0
 
     # --- scoring defaults (percent weights) -------------------------------
     score_weight_department: float = 30.0

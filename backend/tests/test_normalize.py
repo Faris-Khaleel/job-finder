@@ -87,3 +87,43 @@ def test_clean_description_keeps_real_prose_and_strips_syntax() -> None:
     )
     assert linked == "Tabby helps over 25 million people shop now and pay later."
     assert clean_description("Hi") is None
+
+
+def test_headquarters_city_prefers_explicit_hq_evidence_over_office_mentions() -> None:
+    from app.providers.enrichment import find_headquarters_city, jsonld_address
+
+    assert (
+        find_headquarters_city(
+            "Careem is headquartered in Dubai, UAE. Offices in Cairo and Lahore. "
+            "Sharjah Sharjah Sharjah"
+        )
+        == "Dubai"
+    )
+    assert find_headquarters_city("We are based in Dubai and have teams in Riyadh.") == "Dubai"
+    html = (
+        '<script type="application/ld+json">'
+        '{"@context":"https://schema.org","@type":"Organization","description":'
+        '"Tabby helps people shop now and pay later with no interest.",'
+        '"address":{"@type":"PostalAddress","addressLocality":"Dubai","addressCountry":"AE"}}'
+        "</script>"
+    )
+    assert jsonld_address(html) == ("Dubai", "United Arab Emirates")
+
+
+def test_clean_description_uses_word_boundaries_for_ui_markers() -> None:
+    from app.services.normalize import clean_description
+
+    # "catalog in" contains "log in" as a substring but is legitimate prose.
+    text = (
+        "The product catalog in our app helps millions of people shop every day across the region."
+    )
+    assert clean_description(text) == text
+    assert clean_description("Log in to manage your account and see your saved searches.") is None
+
+
+def test_headquarters_city_does_not_turn_a_foreign_hq_into_a_uae_office() -> None:
+    from app.providers.enrichment import find_headquarters_city
+
+    assert find_headquarters_city("Our headquarters is in London, with offices in Dubai.") is None
+    assert find_headquarters_city("We are based in London and have teams in Dubai.") is None
+    assert find_headquarters_city("Headquartered in Dubai, UAE. Offices in Riyadh.") == "Dubai"

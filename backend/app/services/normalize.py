@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from dataclasses import dataclass
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 import tldextract
@@ -316,6 +317,21 @@ UAE_CITIES = {
     "fujairah": "Fujairah",
     "umm al quwain": "Umm Al Quwain",
     "al ain": "Al Ain",
+    # Arabic spellings that appear in LinkedIn's Arabic-locale snippets.
+    "دبي": "Dubai",
+    "أبو ظبي": "Abu Dhabi",
+    "ابو ظبي": "Abu Dhabi",
+    "أبوظبي": "Abu Dhabi",
+    "ابوظبي": "Abu Dhabi",
+    "الشارقة": "Sharjah",
+    "شارقة": "Sharjah",
+    "عجمان": "Ajman",
+    "رأس الخيمة": "Ras Al Khaimah",
+    "راس الخيمة": "Ras Al Khaimah",
+    "الفجيرة": "Fujairah",
+    "أم القيوين": "Umm Al Quwain",
+    "ام القيوين": "Umm Al Quwain",
+    "العين": "Al Ain",
 }
 
 UAE_MARKERS = {
@@ -334,6 +350,10 @@ UAE_MARKERS = {
     "difc",
     "adgm",
     "dmcc",
+    "الإمارات",
+    "الامارات",
+    "الإمارات العربية المتحدة",
+    "الامارات العربية المتحدة",
 }
 
 
@@ -380,6 +400,19 @@ _MD_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
 _MD_MARKUP = re.compile(r"(?m)^#{1,6}\s*|[*_`~]{2,}")
 _HTTP = re.compile(r"https?://\S+")
 _SPACES = re.compile(r"\s+")
+_STRONG_UI_COPY = (
+    "where would you like",
+    "download the app",
+    "get the app",
+    "find deals",
+    "order food",
+    "sign up",
+    "log in",
+    "check out our",
+    "check out some",
+    "top home services",
+    "top stores",
+)
 _UI_COPY = (
     "where would you like",
     "set my location",
@@ -392,6 +425,11 @@ _UI_COPY = (
     "cookie",
     "all rights reserved",
 )
+
+
+def _phrase_in(phrase: str, text: str) -> bool:
+    """Whole-word/phrase check so "log in" does not match "catalog in"."""
+    return re.search(rf"(?<![a-z]){re.escape(phrase)}(?![a-z])", text) is not None
 
 
 def clean_description(value: str | None, limit: int = 600) -> str | None:
@@ -419,8 +457,147 @@ def clean_description(value: str | None, limit: int = 600) -> str | None:
     if len(text.split()) < 8:
         return None
     lowered = text.lower()
-    if sum(marker in lowered for marker in _UI_COPY) >= 2:
+    if any(_phrase_in(marker, lowered) for marker in _STRONG_UI_COPY):
+        return None
+    if sum(_phrase_in(marker, lowered) for marker in _UI_COPY) >= 2:
         return None
     if len(text) > limit:
         text = text[:limit].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
     return text
+
+
+_BIDI_MARKS = re.compile(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069\u200b-\u200d\ufeff]")
+_REMOTE_ONLY = {"remote", "worldwide", "anywhere", "global", "online", "hybrid", "remote only"}
+
+# Common non-UAE places that show up in search snippets (Arabic + Latin).
+# The table is intentionally small and deterministic; an unlisted non-UAE
+# place still resolves to ``is_uae=False`` with no country.
+_NON_UAE_PLACES: list[tuple[str, str | None, str | None]] = [
+    ("الدوحة", "Doha", "Qatar"),
+    ("الرياض", "Riyadh", "Saudi Arabia"),
+    ("جدة", "Jeddah", "Saudi Arabia"),
+    ("القاهرة", "Cairo", "Egypt"),
+    ("بيروت", "Beirut", "Lebanon"),
+    ("عمان", "Amman", "Jordan"),
+    ("doha", "Doha", "Qatar"),
+    ("qatar", None, "Qatar"),
+    ("riyadh", "Riyadh", "Saudi Arabia"),
+    ("jeddah", "Jeddah", "Saudi Arabia"),
+    ("saudi arabia", None, "Saudi Arabia"),
+    ("cairo", "Cairo", "Egypt"),
+    ("egypt", None, "Egypt"),
+    ("amman", "Amman", "Jordan"),
+    ("beirut", "Beirut", "Lebanon"),
+    ("london", "London", "United Kingdom"),
+    ("united kingdom", None, "United Kingdom"),
+    ("manchester", "Manchester", "United Kingdom"),
+    ("gothenburg", "Gothenburg", "Sweden"),
+    ("stockholm", "Stockholm", "Sweden"),
+    ("sweden", None, "Sweden"),
+    ("berlin", "Berlin", "Germany"),
+    ("munich", "Munich", "Germany"),
+    ("germany", None, "Germany"),
+    ("amsterdam", "Amsterdam", "Netherlands"),
+    ("netherlands", None, "Netherlands"),
+    ("paris", "Paris", "France"),
+    ("france", None, "France"),
+    ("madrid", "Madrid", "Spain"),
+    ("spain", None, "Spain"),
+    ("dublin", "Dublin", "Ireland"),
+    ("ireland", None, "Ireland"),
+    ("new york", "New York", "United States"),
+    ("san francisco", "San Francisco", "United States"),
+    ("united states", None, "United States"),
+    ("toronto", "Toronto", "Canada"),
+    ("canada", None, "Canada"),
+    ("sydney", "Sydney", "Australia"),
+    ("australia", None, "Australia"),
+    ("karachi", "Karachi", "Pakistan"),
+    ("lahore", "Lahore", "Pakistan"),
+    ("islamabad", "Islamabad", "Pakistan"),
+    ("pakistan", None, "Pakistan"),
+    ("bangalore", "Bengaluru", "India"),
+    ("bengaluru", "Bengaluru", "India"),
+    ("hyderabad", "Hyderabad", "India"),
+    ("chennai", "Chennai", "India"),
+    ("mumbai", "Mumbai", "India"),
+    ("pune", "Pune", "India"),
+    ("delhi", "Delhi", "India"),
+    ("noida", "Noida", "India"),
+    ("india", None, "India"),
+    ("manila", "Manila", "Philippines"),
+    ("philippines", None, "Philippines"),
+    ("singapore", "Singapore", "Singapore"),
+    ("kuala lumpur", "Kuala Lumpur", "Malaysia"),
+    ("malaysia", None, "Malaysia"),
+]
+
+# LinkedIn renders "Location" under this label in each UI language we have seen
+# in search snippets. Matching the label (not free text) is what keeps a bio
+# like "teams located in Berlin and New York" from being read as a location.
+_LOCATION_LABEL = re.compile(
+    r"(?<![A-Za-z])(?:location|plats|الموقع|standort|lieu|localisation|ubicación|"
+    r"ubicacion|locatie|posizione|lokalizacja|所在地|地点)\s*[:：]\s*",
+    re.I,
+)
+
+
+@dataclass(frozen=True)
+class ParsedLocation:
+    raw: str | None
+    city: str | None
+    country: str | None
+    is_uae: bool
+    from_label: bool = False
+
+
+def parse_profile_location(snippet: str | None) -> ParsedLocation | None:
+    """Read an explicitly labelled location from a search-result snippet.
+
+    Returns ``None`` when the snippet carries no location label, so callers can
+    distinguish "unknown" from "known to be outside the UAE".
+    """
+    if not snippet:
+        return None
+    text = _BIDI_MARKS.sub("", snippet)
+    match = _LOCATION_LABEL.search(text)
+    if not match:
+        city = find_uae_city(text)
+        if city:
+            return ParsedLocation(city, city, "United Arab Emirates", True)
+        return None
+    tail = text[match.end() :]
+    raw = re.split(r"\s*[·|•\n]\s*", tail, maxsplit=1)[0].strip(" .,;:،؛-–—")
+    if not raw:
+        return None
+    if raw.lower() in _REMOTE_ONLY:
+        return ParsedLocation(raw, None, None, False, from_label=True)
+    city = find_uae_city(raw)
+    if city:
+        return ParsedLocation(raw, city, "United Arab Emirates", True, from_label=True)
+    if mentions_uae(raw):
+        return ParsedLocation(raw, None, "United Arab Emirates", True, from_label=True)
+    low = raw.lower()
+    for key, place, country in _NON_UAE_PLACES:
+        if key.isascii():
+            if re.search(rf"(?<![A-Za-z]){re.escape(key)}(?![A-Za-z])", low):
+                return ParsedLocation(raw, place, country, False, True)
+        elif key in raw:
+            return ParsedLocation(raw, place, country, False, True)
+    return ParsedLocation(raw, None, None, False, from_label=True)
+
+
+def is_outside_uae_location(snippet: str | None) -> bool:
+    """True only when the snippet explicitly places the person outside the UAE.
+
+    A remote label (including "Remote - EMEA") is not a foreign place, and a
+    snippet that mentions the UAE elsewhere (e.g. "Gothenburg; hiring in
+    Dubai") is left for the of-record sticky filter rather than rejected here.
+    """
+    parsed = parse_profile_location(snippet)
+    if not parsed or not parsed.from_label or parsed.is_uae:
+        return False
+    raw = (parsed.raw or "").strip().lower()
+    if raw in _REMOTE_ONLY or raw.startswith("remote"):
+        return False
+    return not mentions_uae(snippet)

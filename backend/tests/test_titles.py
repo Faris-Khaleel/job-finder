@@ -61,3 +61,32 @@ def test_target_matching_respects_campaign_titles() -> None:
 
 def test_normalize_title_removes_accents_and_punctuation() -> None:
     assert normalize_title("Développeur / QA – Lead") == "developpeur qa lead"
+
+
+def test_facilities_and_maintenance_engineering_is_not_software_engineering() -> None:
+    facilities = classify_title("Engineering And Maintenance Manager at talabat")
+    assert facilities.department == Department.OTHER
+    assert facilities.seniority == Seniority.MANAGER
+    assert not matches_target_title(
+        "Engineering And Maintenance Manager at talabat", DEFAULT_TITLES
+    )
+    assert classify_title("Facilities Engineering Manager").department == Department.OTHER
+    assert classify_title("Mechanical Engineer").department == Department.OTHER
+    # Real software roles are untouched.
+    assert classify_title("Site Reliability Engineer").department == Department.ENGINEERING
+    assert classify_title("Software Engineering Manager").department == Department.ENGINEERING
+
+
+def test_custom_targets_and_hr_synonyms_survive_the_department_gate() -> None:
+    assert matches_target_title("Head of Product", ["Head of Product"])
+    assert matches_target_title("Recruiting Manager", ["Recruitment Manager"])
+    assert matches_target_title("HRBP", ["HR Business Partner"])
+    # A software engineer whose title mentions maintenance is still engineering.
+    assert classify_title("Senior Software Engineer - Maintenance").department == (
+        Department.ENGINEERING
+    )
+    # A facilities title never matches an engineering target, even alongside a
+    # custom non-engineering target in the same campaign.
+    assert not matches_target_title(
+        "Engineering And Maintenance Manager", ["Engineering Manager", "Head of Product"]
+    )

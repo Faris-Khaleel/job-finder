@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -54,6 +55,7 @@ from app.services.dedupe import (
 from app.services.normalize import (
     find_uae_city,
     is_non_company_host,
+    mentions_uae,
     normalize_company_name,
     normalize_email,
     normalize_name,
@@ -130,6 +132,19 @@ def apply_company_field(
     return True
 
 
+def _get_campaign(db: Session, payload: dict[str, Any] | None) -> Campaign | None:
+    """Load the campaign from a JSON task payload (UUIDs arrive as strings)."""
+    raw = (payload or {}).get("campaign_id")
+    if not raw:
+        return None
+    if not isinstance(raw, uuid.UUID):
+        try:
+            raw = uuid.UUID(str(raw))
+        except ValueError:
+            return None
+    return db.get(Campaign, raw)
+
+
 def _company_domains(db: Session, company: Company) -> list[str]:
     domains = [company.domain]
     rows = db.scalars(
@@ -187,8 +202,15 @@ def _ensure_location(
 
 def stage_discover_companies(db: Session, providers: ProviderBundle, task) -> StageResult:
     payload = task.payload or {}
-    campaign = db.get(Campaign, payload.get("campaign_id")) if payload.get("campaign_id") else None
-    stats = {"queries": 0, "candidates": 0, "created": 0, "duplicates": 0, "enqueued": 0}
+    campaign = _get_campaign(db, payload)
+    stats = {
+        "queries": 0,
+        "candidates": 0,
+        "created": 0,
+        "duplicates": 0,
+        "enqueued": 0,
+        "attached_companies": 0,
+    }
 
     criteria = DiscoveryCriteria(
         country=campaign.target_country if campaign else "United Arab Emirates",
@@ -212,6 +234,7 @@ def stage_discover_companies(db: Session, providers: ProviderBundle, task) -> St
 
     campaign_limit = campaign.max_companies if campaign else 25
     next_tasks: list[dict[str, Any]] = []
+    enqueued_ids: set[Any] = set()
     for candidate in candidates:
         if stats["enqueued"] >= campaign_limit:
             break
@@ -247,7 +270,32 @@ def stage_discover_companies(db: Session, providers: ProviderBundle, task) -> St
                 )
 
         stats["enqueued"] += 1
+        enqueued_ids.add(company.id)
         next_tasks.extend(_company_tasks(company, campaign))
+
+    # A campaign can run on companies that are already attached to it (seeded,
+    # hand-picked, or discovered in an earlier run). Search discovery has poor
+    # recall, so without this a scheduled campaign would process nothing.
+    if campaign:
+        attached = (
+            db.execute(
+                select(Company)
+                .join(CampaignCompany, CampaignCompany.company_id == Company.id)
+                .where(CampaignCompany.campaign_id == campaign.id)
+                .order_by(CampaignCompany.added_at)
+            )
+            .scalars()
+            .all()
+        )
+        stats["attached_companies"] = len(attached)
+        for company in attached:
+            if stats["enqueued"] >= campaign_limit:
+                break
+            if company.id in enqueued_ids:
+                continue
+            enqueued_ids.add(company.id)
+            stats["enqueued"] += 1
+            next_tasks.extend(_company_tasks(company, campaign))
 
     db.flush()
     return StageResult(stats=stats, next_tasks=next_tasks)
@@ -366,10 +414,10 @@ def stage_enrich_company(db: Session, providers: ProviderBundle, task) -> StageR
 
     company.last_enriched_at = utcnow()
     company.last_verified_at = utcnow()
-    company.freshness_expires_at = utcnow() + timedelta(days=30)
+    company.freshness_expires_at = utcnow() + timedelta(days=providers.settings.freshness_days)
     if company.confidence < enrich.get("confidence", 0.4):
         company.confidence = enrich.get("confidence", company.confidence)
-    if company.status == "discovered":
+    if company.status in {"discovered", "stale"}:
         company.status = "enriched"
 
     # Cache pages on the instance for the people stage in this same process;
@@ -589,13 +637,15 @@ def stage_discover_people(db: Session, providers: ProviderBundle, task) -> Stage
     company = db.get(Company, task.company_id)
     if not company:
         return StageResult(note="company missing")
-    campaign = (
-        db.get(Campaign, (task.payload or {}).get("campaign_id"))
-        if (task.payload or {}).get("campaign_id")
-        else None
-    )
+    campaign = _get_campaign(db, task.payload)
     target_titles = campaign.target_titles if campaign and campaign.target_titles else None
-    stats = {"site_people": 0, "search_people": 0, "new": 0, "updated": 0}
+    stats = {
+        "site_people": 0,
+        "search_people": 0,
+        "new": 0,
+        "updated": 0,
+        "foreign_location_skipped": 0,
+    }
 
     # --- 1. company pages (team/leadership/about) ------------------------
     page_urls = (task.payload or {}).get("page_urls") or []
@@ -635,6 +685,12 @@ def stage_discover_people(db: Session, providers: ProviderBundle, task) -> Stage
     seen_keys: set[str] = set()
     company_key = normalize_company_name(company.name)
     company_tokens = {t for t in company_key.split() if len(t) > 2}
+    company_country_is_uae = (company.hq_country or "").strip().lower() in {
+        "",
+        "ae",
+        "uae",
+        "united arab emirates",
+    }
     for candidate in [*site_candidates, *filtered_search]:
         # Reject profiles that are really the company page or a person merely
         # *named* like the company (e.g. "Tabby Miller" for Tabby).
@@ -642,6 +698,15 @@ def stage_discover_people(db: Session, providers: ProviderBundle, task) -> Stage
         if normalized_person in company_tokens:
             continue
         if normalized_person.split() and normalized_person.split()[0] in company_tokens:
+            continue
+        if (
+            company_country_is_uae
+            and candidate.location_is_uae is False
+            and candidate.location_country
+            and candidate.location_country.lower() != "united arab emirates"
+            and not mentions_uae(candidate.snippet)
+        ):
+            stats["foreign_location_skipped"] += 1
             continue
         match = classify_title(candidate.title or "")
         if (
@@ -684,11 +749,14 @@ def stage_discover_people(db: Session, providers: ProviderBundle, task) -> Stage
         person.department = match.department.value
         person.seniority = match.seniority.value
         person.confidence = max(person.confidence, boosted)
+        person.freshness_expires_at = utcnow() + timedelta(days=providers.settings.freshness_days)
         person.headline = (candidate.snippet or person.headline or "")[:500] or None
         city = find_uae_city(candidate.location or candidate.snippet)
         if city and not person.location_city:
             person.location_city = city
             person.location_country = "United Arab Emirates"
+        elif candidate.location_country and not person.location_country:
+            person.location_country = candidate.location_country
         if candidate.linkedin_url and not person.linkedin_url:
             person.linkedin_url = candidate.linkedin_url
         if candidate.email:
@@ -977,12 +1045,12 @@ def _operator_overrides(db: Session) -> dict[str, Any]:
 
 def stage_score_contacts(db: Session, providers: ProviderBundle, task) -> StageResult:
     payload = task.payload or {}
-    campaign = db.get(Campaign, payload.get("campaign_id")) if payload.get("campaign_id") else None
+    campaign = _get_campaign(db, payload)
     company = db.get(Company, task.company_id)
     if not company:
         return StageResult(note="company missing")
 
-    stats = {"scored": 0, "selected": 0, "eligible": 0}
+    stats = {"scored": 0, "selected": 0, "eligible": 0, "below_threshold": 0}
     total_jobs, jobs_by_dept, signal_strength = _open_jobs_context(db, company)
     ctx = ScoringContext(
         target_cities=list(campaign.target_cities or []) if campaign else [],
@@ -1053,7 +1121,9 @@ def stage_score_contacts(db: Session, providers: ProviderBundle, task) -> StageR
             )
         )
     )
-    selected = _select_contacts(scored, per_company)
+    min_relevance = _min_relevance_score(campaign, overrides, providers.settings)
+    stats["below_threshold"] = sum(1 for score, _, _ in scored if score < min_relevance)
+    selected = _select_contacts(scored, per_company, min_score=min_relevance)
     stats["selected"] = len(selected)
 
     if campaign:
@@ -1080,14 +1150,14 @@ def stage_score_contacts(db: Session, providers: ProviderBundle, task) -> StageR
                     status="candidate",
                 )
             )
-        # Anything not selected stays not_eligible for outreach this run.
+        # Pipeline-owned review state for anyone not selected this run. Human
+        # approvals are preserved; suppression is never touched.
         selected_ids = {person.id for _, person, _ in selected}
         for _, person, _ in scored:
-            if (
-                person.id not in selected_ids
-                and person.outreach_status == OutreachStatus.NOT_ELIGIBLE.value
-            ):
+            if person.id in selected_ids or person.suppressed:
                 continue
+            if person.outreach_status == OutreachStatus.NEEDS_REVIEW.value:
+                person.outreach_status = OutreachStatus.NOT_ELIGIBLE.value
 
     for _, person, _ in selected:
         methods = db.scalars(
@@ -1108,12 +1178,24 @@ def stage_score_contacts(db: Session, providers: ProviderBundle, task) -> StageR
     return StageResult(stats=stats)
 
 
+def _min_relevance_score(campaign: Campaign | None, overrides: dict[str, Any], settings) -> float:
+    if campaign and campaign.scoring_config:
+        configured = campaign.scoring_config.get("min_relevance_score")
+        if configured is not None:
+            return float(configured)
+    if overrides.get("min_relevance_score") is not None:
+        return float(overrides["min_relevance_score"])
+    return float(settings.min_relevance_score)
+
+
 def _select_contacts(
-    scored: list[tuple[float, Person, Any]], limit: int
+    scored: list[tuple[float, Person, Any]], limit: int, *, min_score: float = 0.0
 ) -> list[tuple[float, Person, Any]]:
+    """Top-N by relevance, with a score floor so weak affiliations are not attached."""
     if limit <= 0:
         return []
-    selected = scored[:limit]
+    eligible = [item for item in scored if item[0] >= min_score]
+    selected = eligible[:limit]
     if len(selected) < 3:
         return selected
     # Ensure a recruiter/HR contact is represented when one is credible.
@@ -1124,7 +1206,7 @@ def _select_contacts(
         hr = next(
             (
                 item
-                for item in scored
+                for item in eligible
                 if item[1].department == Department.HUMAN_RESOURCES.value and item[0] >= 35
             ),
             None,
