@@ -145,8 +145,10 @@ export interface Campaign {
   max_companies: number;
   min_confidence: number;
   scoring_config: Record<string, unknown> | null;
+  discovery_frequency: string;
   status: string;
   last_run_at: string | null;
+  next_run_at: string | null;
   created_at: string;
 }
 

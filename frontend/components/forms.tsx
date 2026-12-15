@@ -23,6 +23,7 @@ export function CampaignForm() {
     contacts_per_company: 4,
     max_companies: 25,
     min_confidence: 0.55,
+    discovery_frequency: "manual",
   });
 
   function field<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
@@ -49,6 +50,7 @@ export function CampaignForm() {
         contacts_per_company: Number(form.contacts_per_company),
         max_companies: Number(form.max_companies),
         min_confidence: Number(form.min_confidence),
+        discovery_frequency: form.discovery_frequency,
       };
       const created = await sendJson<{ id: string }>("/campaigns", "POST", payload);
       router.push(`/campaigns/${created.id}`);
@@ -149,6 +151,21 @@ export function CampaignForm() {
             value={form.min_confidence}
             onChange={(event) => field("min_confidence", Number(event.target.value))}
           />
+        </div>
+        <div className="field">
+          <label htmlFor="frequency">Discovery frequency</label>
+          <select
+            id="frequency"
+            className="input"
+            value={form.discovery_frequency}
+            onChange={(event) => field("discovery_frequency", event.target.value)}
+          >
+            <option value="manual">Manual</option>
+            <option value="hourly">Hourly</option>
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+          </select>
         </div>
       </div>
       <div className="form-actions">
