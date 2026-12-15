@@ -1,0 +1,28 @@
+use_default_settings: true
+
+general:
+  instance_name: "lead-discovery-local"
+
+server:
+  secret_key: "REDACTED_SEARXNG_SECRET"
+  limiter: false
+  public_instance: false
+  image_proxy: false
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  formats:
+    - html
+    - json
+
+ui:
+  static_use_hash: true
+
+engines:
+  - name: google
+    disabled: false
+  - name: duckduckgo
+    disabled: false
+  - name: bing
+    disabled: false

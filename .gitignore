@@ -1,0 +1,32 @@
+# python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# env and secrets
+.env
+.env.*
+!.env.example
+
+# database
+*.sqlite3
+*.db
+
+# node / next
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+npm-debug.log*
+
+# operating system
+.DS_Store
+
+# build artifacts
+.poc/
+.artifacts/
