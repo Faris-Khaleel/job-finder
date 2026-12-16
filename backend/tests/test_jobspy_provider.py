@@ -14,6 +14,7 @@ from app.providers.base import (
 )
 from app.providers.jobspy import (
     JobSpyJobProvider,
+    job_matches_location,
     map_jobspy_row,
 )
 
@@ -327,9 +328,7 @@ def test_retries_with_backoff_and_reports_exhausted_attempts() -> None:
         sleep_fn=sleeps.append,
         usage_recorder=lambda **kw: usage.append(kw),
     )
-    ok = provider.search(
-        JobSearchQuery(search_term="QA", location="Dubai, UAE", sites=["bayt"])
-    )
+    ok = provider.search(JobSearchQuery(search_term="QA", location="Dubai, UAE", sites=["bayt"]))
     assert attempts["count"] == 3
     assert sleeps == [0.5, 1.0]
     assert len(ok.jobs) == 1
@@ -439,3 +438,39 @@ def test_sites_run_concurrently_up_to_configured_limit() -> None:
     assert state["max_active"] == 2
     assert set(result.stats["by_site"]) == {"bayt", "linkedin"}
     assert not result.errors
+
+
+def test_location_guard_drops_foreign_rows_when_board_ignores_location() -> None:
+    assert job_matches_location("Dubai, United Arab Emirates", "Dubai, UAE") is True
+    assert job_matches_location("Abu Dhabi, United Arab Emirates", "Dubai, UAE") is False
+    assert job_matches_location("Al Kuwait, Kuwait", "Dubai, UAE") is False
+    assert job_matches_location("Kuhsan, Afghanistan", "UAE") is False
+    assert job_matches_location("Abu Dhabi, UAE", "UAE") is True
+    assert job_matches_location("Remote - EMEA", "Dubai, UAE") is True
+    assert job_matches_location(None, "Dubai, UAE") is True
+    assert job_matches_location("London, United Kingdom", "London") is True
+
+    def scrape(**kwargs):
+        return FakeFrame(
+            [
+                _row(),
+                _row(
+                    id="job-kuwait",
+                    job_url="https://www.bayt.com/en/kuwait/jobs/qc-engineer-1/",
+                    location="Al Kuwait, Kuwait",
+                ),
+            ]
+        )
+
+    provider = _provider(scrape_fn=scrape)
+    result = provider.search(
+        JobSearchQuery(
+            search_term="QA Automation Engineer",
+            location="Dubai, UAE",
+            sites=["bayt"],
+            results_wanted=10,
+        )
+    )
+    assert len(result.jobs) == 1
+    assert result.jobs[0].location == "Dubai, United Arab Emirates"
+    assert result.stats["by_site"]["bayt"]["raw_rows"] == 2

@@ -34,6 +34,7 @@ from app.providers.base import (
     RateLimiter,
 )
 from app.providers.scraping import robots_allowed
+from app.services.normalize import find_uae_city, mentions_uae
 
 SUPPORTED_SITES = (
     "linkedin",
@@ -315,6 +316,31 @@ def map_jobspy_row(row: dict[str, Any], site: str) -> JobRecord | None:
     )
 
 
+def job_matches_location(job_location: str | None, query_location: str | None) -> bool:
+    """Best-effort local guard for boards that ignore the location parameter.
+
+    Unknown or remote locations are kept; a clearly foreign location for a
+    city/country query is dropped. This prevents a board that silently widened
+    to "all countries" from polluting a UAE campaign.
+    """
+    if not query_location or not query_location.strip() or not job_location:
+        return True
+    job_text = job_location.lower()
+    query_text = query_location.strip()
+    if "remote" in job_text:
+        return True
+    if mentions_uae(query_text):
+        target_city = find_uae_city(query_text)
+        if target_city:
+            return target_city.lower() in job_text
+        return mentions_uae(job_location) or bool(find_uae_city(job_location))
+    parts = [part.strip() for part in query_text.split(",") if part.strip()]
+    city = (parts[0] if parts else query_text).lower()
+    if not city:
+        return True
+    return city in job_text or job_text in city
+
+
 class JobSpyJobProvider(JobSearchProvider):
     """Robots-gated, rate-limited, per-site isolated wrapper around JobSpy."""
 
@@ -544,7 +570,9 @@ class JobSpyJobProvider(JobSearchProvider):
                     # JobSpy can return partial rows together with an error.
                     last_error = str(site_error)[:500]
                     if mapped:
-                        jobs = self._filter_old(mapped, query.hours_old, now)
+                        jobs = self._filter_location(
+                            self._filter_old(mapped, query.hours_old, now), query.location
+                        )
                         self._record_site_usage(
                             site,
                             attempts=attempts,
@@ -567,7 +595,9 @@ class JobSpyJobProvider(JobSearchProvider):
                         )
                         continue
                     break
-                jobs = self._filter_old(mapped, query.hours_old, now)
+                jobs = self._filter_location(
+                    self._filter_old(mapped, query.hours_old, now), query.location
+                )
                 self._record_site_usage(
                     site, attempts=attempts, started=started, success=True, error=None
                 )
@@ -637,6 +667,13 @@ class JobSpyJobProvider(JobSearchProvider):
                     continue
             kept.append(job)
         return kept
+
+    def _filter_location(
+        self, jobs: list[JobRecord], query_location: str | None
+    ) -> list[JobRecord]:
+        if not query_location:
+            return jobs
+        return [job for job in jobs if job_matches_location(job.location, query_location)]
 
     def _record_site_usage(
         self,

@@ -236,6 +236,8 @@ def test_inactive_old_job_is_not_merged(db: Session) -> None:
 def test_ingest_skips_records_missing_company_when_new(db: Session) -> None:
     missing_company = _record(company_name=None)
     assert ingest_job_record(db, missing_company) is None
+    placeholder_company = _record(company_name="—", company_url=None, company_domain=None)
+    assert ingest_job_record(db, placeholder_company) is None
     assert db.scalars(select(JobOpening)).all() == []
 
 

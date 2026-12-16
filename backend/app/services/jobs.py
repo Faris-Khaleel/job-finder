@@ -26,6 +26,7 @@ from app.services.normalize import (
     find_uae_city,
     is_non_company_host,
     mentions_uae,
+    normalize_company_name,
     normalize_domain,
     normalize_url,
 )
@@ -444,8 +445,10 @@ def ingest_job_record(
 
     if not company_name:
         return None
-
     domain = derive_company_domain(record.company_domain, record.company_url)
+    if not normalize_company_name(company_name) and not domain:
+        # Placeholder strings like "—" or "N/A" are not a company identity.
+        return None
     company, company_created = find_or_create_company(
         db,
         name=company_name,

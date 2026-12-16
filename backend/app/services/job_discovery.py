@@ -24,6 +24,7 @@ from app.providers.base import (
     ProviderUnavailable,
 )
 from app.services.jobs import ingest_job_record
+from app.services.normalize import find_uae_city, mentions_uae
 
 
 @dataclass
@@ -33,6 +34,42 @@ class JobDiscoveryOutcome:
     blocked: dict[str, str] = field(default_factory=dict)
     new_company_ids: list[Any] = field(default_factory=list)
     note: str | None = None
+
+
+def format_search_location(location: str, target_country: str | None, *, is_remote: bool) -> str:
+    """Format a campaign location for JobSpy's board-specific parsing.
+
+    JobSpy's Bayt scraper treats a single token as a country, so "Dubai" must
+    be sent as "Dubai, UAE"; otherwise it requests /en/dubai/ and silently
+    widens to all countries. Cities are therefore paired with their country
+    when the campaign target country is the UAE.
+    """
+    location_text = str(location).strip()
+    country_text = str(target_country or "").strip()
+    country_is_uae = mentions_uae(country_text) or country_text.lower() in {
+        "uae",
+        "united arab emirates",
+    }
+    if is_remote:
+        if country_is_uae:
+            return "UAE"
+        return country_text or location_text
+    if country_is_uae:
+        if location_text.lower() in {
+            "uae",
+            "u.a.e",
+            "united arab emirates",
+            "emirates",
+            "remote uae",
+            "remote uae-eligible",
+        }:
+            return "UAE"
+        city = find_uae_city(location_text)
+        if city:
+            return f"{city}, UAE"
+        if "," not in location_text:
+            return f"{location_text}, UAE"
+    return location_text
 
 
 def _unique(values: list[Any]) -> list[str]:
@@ -120,7 +157,7 @@ def build_job_search_plan(
         for index, term in enumerate(terms):
             location = locations[(index + offset) % len(locations)]
             remote = "remote" in location.lower()
-            query_location = str(country) if remote else location
+            query_location = format_search_location(location, str(country), is_remote=remote)
             plan.append(
                 {
                     "search_term": term,

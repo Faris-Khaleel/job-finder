@@ -138,11 +138,15 @@ def test_build_search_plan_uses_campaign_config_and_bounds_queries() -> None:
         "SDET",
         "Software Engineer",
     ]
-    assert [item["location"] for item in plan[:3]] == ["Dubai", "Abu Dhabi", "Ras Al Khaimah"]
-    assert plan[3]["location"] == "Abu Dhabi"
+    assert [item["location"] for item in plan[:3]] == [
+        "Dubai, UAE",
+        "Abu Dhabi, UAE",
+        "Ras Al Khaimah, UAE",
+    ]
+    assert plan[3]["location"] == "Abu Dhabi, UAE"
     remote = next(item for item in plan if item["is_remote"])
     assert remote["display_location"] == "Remote UAE-eligible"
-    assert remote["location"] == "United Arab Emirates"
+    assert remote["location"] == "UAE"
     assert remote["hours_old"] == 24
     assert remote["results_wanted"] == 12
     assert remote["sites"] == ["bayt"]
@@ -193,7 +197,7 @@ def test_discover_jobs_isolates_failures_and_ingests_campaign_records(db: Sessio
     assert outcome.stats["errors"] == 2  # one query exception + one board error map
     assert outcome.stats["blocked"] == 1
     assert outcome.blocked == {"indeed": "robots.txt disallows"}
-    assert "RuntimeError" in outcome.errors["SDET:Abu Dhabi"]
+    assert "RuntimeError" in outcome.errors["SDET:Abu Dhabi, UAE"]
     assert len(outcome.new_company_ids) == 1
     job = db.scalar(select(JobOpening))
     assert job is not None
