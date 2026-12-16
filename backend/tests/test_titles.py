@@ -92,7 +92,7 @@ def test_custom_targets_and_hr_synonyms_survive_the_department_gate() -> None:
     )
 
 
-def test_titles_from_faris_cv_match_a_cv_tuned_campaign() -> None:
+def test_cv_target_titles_match_common_variants() -> None:
     targets = [
         "Senior QA Engineer",
         "QA Automation Engineer",

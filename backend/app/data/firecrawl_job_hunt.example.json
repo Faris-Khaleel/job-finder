@@ -1,0 +1,130 @@
+{
+  "generated_at": "2026-01-01T00:00:00Z",
+  "source": "Example data - replace with your own Firecrawl report",
+  "credits_used": 0,
+  "credits_remaining": 0,
+  "profile": {
+    "name": "Your Name",
+    "headline": "Senior QA Engineer",
+    "location": "Dubai, UAE",
+    "summary": "Example profile summary. Put your real CV summary in a private report file.",
+    "strengths": [
+      "API testing",
+      "Test automation"
+    ],
+    "target_titles": [
+      "QA Engineer",
+      "SDET"
+    ]
+  },
+  "campaign": {
+    "location": "Dubai, UAE",
+    "posted_within_days": 30,
+    "raw_hirebase_rows": 0,
+    "raw_blitzapi_rows": 0,
+    "unique_after_merge": 0,
+    "recruiters_skipped": [],
+    "note": "Example report. The real report is git-ignored: save it as backend/app/data/firecrawl_job_hunt.json or set JOB_HUNT_DATA_PATH."
+  },
+  "summary": {
+    "strong_fits": 1,
+    "best_paying_known": 0,
+    "companies": 1,
+    "executives": 1,
+    "verified_emails": null,
+    "email_lookup_status": "not_run",
+    "email_lookup_note": "Example data only; no email lookup was performed."
+  },
+  "strong_fits": [
+    {
+      "rank": 1,
+      "company": "Example Co",
+      "role": "QA Engineer",
+      "location": "Dubai, UAE",
+      "salary": "Not published",
+      "posted": "2026-01-01",
+      "link": "https://example.com/jobs/qa-engineer",
+      "why": "Example row. Shortlist and order are operator judgement, not a model score."
+    }
+  ],
+  "best_paying": [],
+  "best_paying_note": "Example data only.",
+  "salary_benchmark": {
+    "role": "QA Engineer",
+    "job_link": "https://example.com/jobs/qa-engineer",
+    "median": "Not enough data",
+    "p25": "Not enough data",
+    "p75": "Not enough data",
+    "sample_size": 0,
+    "confidence_grade": "Insufficient",
+    "confidence_label": "Not a usable benchmark",
+    "usable": false,
+    "sample_note": "Example data only.",
+    "reasons": [
+      "Example reason"
+    ],
+    "takeaway": "Example takeaway."
+  },
+  "companies": [
+    {
+      "name": "Example Co",
+      "domain": "example.com",
+      "role": "QA Engineer",
+      "role_link": "https://example.com/jobs/qa-engineer",
+      "note": "Example note.",
+      "people": [
+        {
+          "name": "Example Person",
+          "title": "Head of Engineering",
+          "linkedin": "https://www.linkedin.com/in/example",
+          "confidence": "Low",
+          "confidence_pct": 30,
+          "ownership": "Example ownership note.",
+          "email_verified": "Lookup not run",
+          "email_notes": "Example notes."
+        }
+      ]
+    }
+  ],
+  "activity": [
+    {
+      "company": "Example Co",
+      "person": "Example Person",
+      "title": "Head of Engineering",
+      "linkedin": "https://www.linkedin.com/in/example",
+      "recent_90d": false,
+      "recent_note": "Example data only.",
+      "newest_own": {
+        "date": "2025-01-01",
+        "text": "Example post",
+        "url": "https://example.com/post",
+        "note": "Example"
+      },
+      "x": "none found",
+      "talks": "none found",
+      "opt_out": "none found",
+      "items": [
+        {
+          "kind": "LinkedIn post",
+          "date": "2025-01-01",
+          "text": "Example post",
+          "url": "https://example.com/post",
+          "company_news": false
+        }
+      ]
+    }
+  ],
+  "drafts": [
+    {
+      "company": "Example Co",
+      "person": "Example Person",
+      "title": "Head of Engineering",
+      "hook_source": "LinkedIn post",
+      "hook_date": "2025-01-01",
+      "hook_stale": true,
+      "hook_age_days": 380,
+      "subject": "QA Engineer opening",
+      "body": "Example draft. Nothing is ever sent automatically."
+    }
+  ]
+}

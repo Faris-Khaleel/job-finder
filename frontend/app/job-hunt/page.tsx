@@ -46,7 +46,7 @@ export default async function JobHuntPage() {
     <>
       <PageHeader
         eyebrow="Firecrawl Alexandria · CV-tuned search"
-        title="Job hunt — Faris Khaleel"
+        title={data.profile.name ? `Job hunt — ${data.profile.name}` : "Job hunt"}
         description={
           <>
             Jobs, hiring executives, recent activity and outreach drafts for {data.profile.location}, last{" "}

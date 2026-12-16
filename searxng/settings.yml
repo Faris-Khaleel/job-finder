@@ -4,7 +4,8 @@ general:
   instance_name: "lead-discovery-local"
 
 server:
-  secret_key: "REDACTED_SEARXNG_SECRET"
+  # secret_key comes from the SEARXNG_SECRET environment variable (see .env.example)
+  # so no secret is committed. Generate one with: openssl rand -hex 32
   limiter: false
   public_instance: false
   image_proxy: false

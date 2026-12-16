@@ -139,11 +139,13 @@ test or was verified end-to-end.
    `Campaign.budget_usd` and `Campaign.enabled_providers` are stored/exposed but
    not enforced. Either implement their gates (carefully: POC contacts have
    confidence 0.42–0.47, below the default 0.55) or remove them from API/UI/docs.
-2. **Personal job-hunt report in the repo/image:**
-   `backend/app/data/firecrawl_job_hunt.json` contains CV/profile data, third-
-   party names/LinkedIn URLs, unverified email leads and drafts. Move it to a
-   private mounted volume or DB before sharing images or multi-user deployment;
-   it is outside DB retention/suppression.
+2. ~~**Personal job-hunt report in the repo/image.**~~ **Fixed (follow-up):**
+   `backend/app/data/firecrawl_job_hunt.json` is now git-ignored and excluded
+   from the Docker build; the API reads `JOB_HUNT_DATA_PATH` or that local file
+   and returns `404` when absent. A non-personal example ships at
+   `backend/app/data/firecrawl_job_hunt.example.json`. History was rewritten to
+   drop the file and the committed SearXNG `secret_key`, which now comes from
+   `SEARXNG_SECRET`. The report stays outside DB retention/suppression.
 3. **CI gaps:** add a Postgres service job running `alembic upgrade head`,
    `alembic check` and FK-enforcing tests; SQLite tests currently have foreign
    keys off; CI has not run on GitHub from this machine; `pip-audit` was not
@@ -152,10 +154,10 @@ test or was verified end-to-end.
    the primary scraper (only `FIRECRAWL_LOCAL_ENABLED` is); provider rate
    limiters are per task instance, not shared per host/run; paid provider
    verifiers are not wired into `stage_verify_contacts`.
-5. **Docker hardening:** pin `searxng:latest`, replace the committed static
-   SearXNG secret, make migrations a one-shot init job (api and worker both run
-   `alembic upgrade head` on boot), add restart policies and a Postgres health
-   for worker; API image still runs as root.
+5. **Docker hardening:** pin `searxng:latest`, make migrations a one-shot init
+   job (api and worker both run `alembic upgrade head` on boot), add restart
+   policies and a Postgres health for worker; API image still runs as root.
+   (The committed static SearXNG secret was removed; `SEARXNG_SECRET` env.)
 6. **Frontend polish:** job-hunt tables use horizontal scroll at narrow widths
    (keyboard focus/caption support could be added), forms lack a few explicit
    label/status associations, and `formatDateTime` omits the year/timezone.

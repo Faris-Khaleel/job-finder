@@ -93,7 +93,10 @@ Returns the CV-tuned Firecrawl Alexandria job-hunt report shown on the dashboard
 **Job hunt** page: profile used, 10 strong job fits, best-paying rows, salary
 benchmark, top-3 companies with two executives each (ownership confidence,
 verified/unverified email status), executive activity research and ready-to-send
-email drafts. The data lives in `backend/app/data/firecrawl_job_hunt.json`.
+email drafts. The report is operator data and is not committed: the API reads
+`JOB_HUNT_DATA_PATH` when set, otherwise the git-ignored
+`backend/app/data/firecrawl_job_hunt.json`, and returns `404` when no report is
+present. `backend/app/data/firecrawl_job_hunt.example.json` shows the schema.
 
 ### `GET /api/overview`
 

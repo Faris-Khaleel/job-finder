@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+# personal job-hunt report is not baked into the image
+app/data/firecrawl_job_hunt.json

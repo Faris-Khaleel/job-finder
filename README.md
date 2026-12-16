@@ -72,7 +72,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full design and
 ### Docker Compose (recommended)
 
 ```bash
-cp .env.example .env          # set ADMIN_API_KEY and POSTGRES_PASSWORD
+cp .env.example .env          # set ADMIN_API_KEY, POSTGRES_PASSWORD, SEARXNG_SECRET
 docker compose up -d postgres searxng
 docker compose run --rm api alembic upgrade head
 docker compose run --rm api leadforge seed
@@ -107,7 +107,70 @@ npm run dev                             # terminal 3
 
 SearXNG must be reachable at `SEARXNG_URL` (default
 `http://localhost:8888`) with the JSON format enabled. The bundled
-`searxng/settings.yml` does that.
+`searxng/settings.yml` does that; its `secret_key` comes from the
+`SEARXNG_SECRET` environment variable (generate one with
+`openssl rand -hex 32` and put it in `.env`).
+
+### One-command stack (after a reboot)
+
+After the one-time setup above, start the whole local stack in the background:
+
+```bash
+./scripts/dev-up.sh        # Postgres, SearXNG, Firecrawl Local, API, dashboard
+./scripts/dev-status.sh    # which ports are up + API health
+./scripts/dev-down.sh      # stop API/web/firecrawl (add --all to stop containers)
+```
+
+`dev-up.sh` reads `.env` if present and is safe to re-run (anything already
+listening is left alone). It starts the `ld-postgres` / `ld-searxng` containers,
+Firecrawl Local on `:3002` when the `firecrawl-local` binary is installed
+(optional; it serves only the `/v2/*` API, so `/` returning 404 is normal), the
+API on `:8000` with `backend/.venv/bin/uvicorn`, and the dashboard on `:3000`
+with `npm run start` (installing/building on first run). Logs are in
+`.artifacts/logs/`.
+
+---
+
+## Working with it
+
+Everything is in the dashboard at <http://localhost:3000>:
+
+| Page | What you do there |
+| --- | --- |
+| `/` Overview | Counts, review load, provider status, recent runs |
+| `/companies` | Add or discover companies; open one for jobs, evidence and refresh runs |
+| `/people` | Filter contacts; open a person to read evidence, Approve/Reject, Suppress, or save notes |
+| `/campaigns` | Create CV-tuned campaigns; open one to Run discovery and Export approved |
+| `/runs` | Watch stage progress, failed tasks, cancel a run |
+| `/job-hunt` | Your private Firecrawl job-hunt report: fits, people, activity, drafts |
+| `/settings` | Scoring weights, thresholds, retention, suppression list |
+
+Typical loop:
+
+1. Add or discover a company (`/companies`).
+2. Start the pipeline: refresh the company or use `Run discovery` on a campaign.
+3. Review people on `/people`. Every contact shows its source and classification.
+   Pattern-inferred addresses stay `inferred` and are never exportable; only
+   approved people with an exportable contact are exported.
+4. Download approved contacts from the campaign page (`Export approved`) or
+   `GET /api/export/approved` (send `X-API-Key` when `ADMIN_API_KEY` is set).
+5. Nothing is ever sent automatically. Role inboxes and suppressed contacts are
+   excluded.
+
+### Private job-hunt report
+
+The Job hunt page renders a JSON report that is **not committed** because it
+contains your CV and third-party details. Load one with either:
+
+```bash
+cp backend/app/data/firecrawl_job_hunt.example.json backend/app/data/firecrawl_job_hunt.json
+# edit that file (git-ignored, excluded from the backend Docker image)
+# or point the API at another private file:
+# JOB_HUNT_DATA_PATH=/path/to/job_hunt.json   (env or .env)
+```
+
+Without the file, `GET /api/job-hunt` returns `404` and the page shows an
+error panel. The drafts are never sent by the system.
 
 ---
 
@@ -182,6 +245,7 @@ backend/
   tests/            unit and API tests
 frontend/           Next.js dashboard
 docs/               research, architecture, schema, API, security, POC
+scripts/            dev-up.sh, dev-status.sh, dev-down.sh local stack helpers
 searxng/            self-hosted search configuration
 docker-compose.yml
 ```

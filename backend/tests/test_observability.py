@@ -111,13 +111,33 @@ def test_caller_key_does_not_mint_a_bucket_for_an_invalid_api_key() -> None:
     assert caller_key(None, "203.0.113.9", "the-real-key") == "ip:203.0.113.9"
 
 
-def test_job_hunt_endpoint_serves_firecrawl_report(client: TestClient) -> None:
+def test_job_hunt_endpoint_serves_configured_report(
+    client: TestClient, tmp_path, monkeypatch
+) -> None:
+    report = {
+        "generated_at": "2026-01-01T00:00:00Z",
+        "source": "test",
+        "profile": {"name": "Test Operator"},
+        "strong_fits": [{"rank": 1, "company": "Example Co"}],
+        "companies": [{"name": "Example Co", "people": []}],
+        "activity": [{"person": "Example Person"}],
+        "drafts": [{"person": "Example Person"}],
+        "salary_benchmark": {"confidence_grade": "Insufficient", "usable": False},
+    }
+    path = tmp_path / "report.json"
+    path.write_text(json.dumps(report), encoding="utf-8")
+    monkeypatch.setenv("JOB_HUNT_DATA_PATH", str(path))
+
     response = client.get("/api/job-hunt")
     assert response.status_code == 200
     payload = response.json()
-    assert payload["profile"]["name"] == "Faris Khaleel"
-    assert len(payload["strong_fits"]) == 10
-    assert len(payload["companies"]) == 3
-    assert len(payload["activity"]) == 6
-    assert len(payload["drafts"]) == 6
-    assert payload["salary_benchmark"]["confidence_grade"] == "Insufficient"
+    assert payload["profile"]["name"] == "Test Operator"
+    assert payload["salary_benchmark"]["usable"] is False
+
+
+def test_job_hunt_endpoint_404_when_report_missing(
+    client: TestClient, tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setenv("JOB_HUNT_DATA_PATH", str(tmp_path / "missing.json"))
+    response = client.get("/api/job-hunt")
+    assert response.status_code == 404

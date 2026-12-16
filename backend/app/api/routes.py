@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import logging
+import os
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -274,15 +275,22 @@ def _provider_status(db: Session) -> list[ProviderStatus]:
     return out
 
 
-_JOB_HUNT_PATH = Path(__file__).resolve().parent.parent / "data" / "firecrawl_job_hunt.json"
+_DEFAULT_JOB_HUNT_PATH = Path(__file__).resolve().parent.parent / "data" / "firecrawl_job_hunt.json"
 
 
 @protected.get("/job-hunt")
 def job_hunt() -> dict[str, Any]:
-    """Structured Firecrawl Alexandria job-hunt report shown on the Job hunt page."""
-    if not _JOB_HUNT_PATH.exists():
+    """Structured Firecrawl Alexandria job-hunt report shown on the Job hunt page.
+
+    The report is operator data and is not committed. Put it at
+    backend/app/data/firecrawl_job_hunt.json (git-ignored, untracked) or point
+    JOB_HUNT_DATA_PATH at a private file; see firecrawl_job_hunt.example.json.
+    """
+    override = os.environ.get("JOB_HUNT_DATA_PATH")
+    path = Path(override).expanduser() if override else _DEFAULT_JOB_HUNT_PATH
+    if not path.exists():
         raise HTTPException(404, "job hunt report not loaded")
-    return json.loads(_JOB_HUNT_PATH.read_text(encoding="utf-8"))
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 @protected.get("/overview", response_model=OverviewOut)

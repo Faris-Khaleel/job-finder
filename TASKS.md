@@ -154,11 +154,15 @@ test or the POC.
       paths/origin with timeout + JSON errors, security headers added, mobile
       nav links have aria-labels, external links have contextual labels,
       contrast of `--faint` improved, report error boundaries added.
+- [x] Publish hygiene: personal job-hunt report is untracked, git-ignored and
+      excluded from the Docker build (`JOB_HUNT_DATA_PATH` override; example
+      schema shipped); SearXNG `secret_key` moved to `SEARXNG_SECRET` env and
+      history rewritten; `scripts/dev-up.sh` / `dev-status.sh` / `dev-down.sh`
+      start, inspect and stop the whole local stack.
 - [ ] Remaining from audit: `min_publish_confidence`, `Campaign.min_confidence`,
       `budget_usd` and `enabled_providers` are still not enforced (advisory
-      only); add a Postgres CI job + migration check; move the personal
-      job-hunt report out of the Docker image/private volume; pin SearXNG image
-      / unique secret; wire paid verifier into verification if desired.
+      only); add a Postgres CI job + migration check; pin SearXNG image; wire
+      paid verifier into verification if desired.
 
 ## In progress / next
 

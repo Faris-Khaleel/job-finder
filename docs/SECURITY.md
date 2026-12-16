@@ -170,13 +170,17 @@ include run/task/stage ids so incidents can be traced without logging payloads.
 
 ### Job hunt report data
 
-`backend/app/data/firecrawl_job_hunt.json` (served by `GET /api/job-hunt`) contains
-operator-specific job-search data: your CV summary, third-party names/LinkedIn
-URLs, a few unverified email leads and email drafts. It is file-based, not covered
-by the database retention/suppression jobs, and is copied into the Docker image.
-Remove or move it to a private volume before sharing an image or deploying
-multi-user; the endpoint is API-key protected when a key is configured. Drafts are
-never sent by the system.
+The report served by `GET /api/job-hunt` contains operator-specific job-search
+data: a CV summary, third-party names/LinkedIn URLs, unverified email leads and
+drafts. It is **not committed and not copied into the Docker image**: the API
+reads `JOB_HUNT_DATA_PATH` when set, otherwise the git-ignored
+`backend/app/data/firecrawl_job_hunt.json` (excluded via `backend/.dockerignore`),
+and returns `404` when absent. Keep the file on a private volume; it is
+file-based and not covered by database retention/suppression. The endpoint is
+API-key protected when a key is configured. Drafts are never sent by the system.
+
+SearXNG's `server.secret_key` is supplied by the `SEARXNG_SECRET` environment
+variable and is not committed in `searxng/settings.yml`.
 
 ## Legal and ethical boundaries
 

@@ -30,3 +30,6 @@ npm-debug.log*
 # build artifacts
 .poc/
 .artifacts/
+
+# private operator data (never commit)
+backend/app/data/firecrawl_job_hunt.json
