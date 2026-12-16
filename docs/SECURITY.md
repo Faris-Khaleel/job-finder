@@ -158,6 +158,34 @@ names, emails, titles or URLs. It requires the API key when `ADMIN_API_KEY` is c
 open like the rest of the local API, so restrict the port at the reverse proxy. Structured JSON logs
 include run/task/stage ids so incidents can be traced without logging payloads.
 
+### Job boards, applications and MCP approvals
+
+- **Robots and rate limits for boards.** Every JobSpy site is pre-checked with
+  the shared `robots_allowed` cache against the exact endpoint JobSpy calls.
+  Disallowed boards are recorded as blocked and never requested. Tests inject
+  the robots check; the live PoC reported LinkedIn/Indeed blocked with zero
+  requests. No CAPTCHA, login or robots bypass is implemented.
+- **Location/age enforcement.** Bayt disallows JobSpy's filter/sort query
+  params, so those are omitted and age/location filters run locally; this keeps
+  the provider inside the board's allowed URL space.
+- **Job contacts stay approved-only.** Job contact payloads (API, dashboard,
+  MCP `get_job_contacts`/`find_job_hiring_managers`, and shortlist export) only
+  include email addresses when the person is approved for outreach, the method
+  is `publicly_published`/`provider_verified`/`domain_validated`, it is not
+  `pattern_inference`, and suppression checks pass at read time. Inferred
+  addresses never appear.
+- **Application tracking is record-only.** Nothing sends email or submits an
+  application. `record_application_contact` refuses inferred/suppressed/
+  unapproved addresses for `contacted`, and duplicate `(application, person,
+  channel)` outreach is refused by a unique constraint plus a service guard.
+- **MCP approvals.** Consequential MCP tools (`start_job_discovery`,
+  `enrich_job_company`, `update_application_status`, `export_shortlisted_jobs`)
+  return an approval-required refusal unless called with `approved=true`.
+  Read-only tools do not mutate state.
+- **LLM remains opt-in.** Deterministic matching runs first; the optional local
+  LLM only nudges a bounded amount above a score floor and never overrides
+  disqualifiers or runs when disabled (default).
+
 ### Deployment
 
 - Run behind TLS (reverse proxy or ingress).

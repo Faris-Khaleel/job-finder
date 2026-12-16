@@ -4,6 +4,30 @@ Audit date: 17 December 2026. Scope: local clone `JobSpy/` (upstream
 [`speedyapply/JobSpy`](https://github.com/speedyapply/JobSpy), not committed
 here) alongside LeadForge at commit `77ca0bb`.
 
+## Implementation status (17 December 2026)
+
+All five phases are implemented and committed: JobSpy provider (robots-gated,
+per-site isolation, Bayt-safe kwargs, local age/location filters), additive
+schema/migration `b7c8d9e0f1a2`, normalization/dedupe, deterministic candidate
+matching, job-contact ranking, application lifecycle/export, pipeline stages,
+REST API, 14 new MCP tools with approval gates, worker maintenance, and the
+Jobs/Applications dashboard. See `docs/JOBSPY_GUIDE.md` for configuration,
+deployment, testing and limitations.
+
+The limited live UAE PoC ran the four requested searches and wrote honest
+per-query/per-site results to `docs/jobspy_poc_results.json` (summary:
+`docs/JOBSPY_UAE_POC.md`). Observed: Bayt returned 25 UAE rows across 4/4
+queries; LinkedIn and Indeed were robots-blocked with zero requests; Glassdoor
+returned 0 rows with timeouts and a location error. The PoC also surfaced and
+fixed two real bugs: Bayt's single-token location 404 → all-countries fallback
+(now formatted as `City, UAE` plus a defensive location guard) and placeholder
+company names raising during company creation (now skipped as missing).
+
+Practical deviations from the plan below: consequential MCP tools are
+`start_job_discovery`, `enrich_job_company`, `update_application_status` and
+`export_shortlisted_jobs`; applications are unique per job (one application row
+per canonical job); and the PoC file is named `docs/jobspy_poc_results.json`.
+
 ## 1. What JobSpy actually is
 
 `python-jobspy` 1.5.0, MIT licensed (Copyright (c) 2023 Cullen Watson).

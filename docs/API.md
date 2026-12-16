@@ -102,8 +102,11 @@ present. `backend/app/data/firecrawl_job_hunt.example.json` shows the schema.
 
 Counts used by the dashboard: `companies`, `companies_uae`, `people`,
 `people_needs_review`, `people_approved`, `contacts`, `contacts_verified`,
-`jobs`, `active_runs`, `campaigns`, `email_classifications`, `recent_runs`,
-`top_companies`, `providers`, `generated_at`.
+`jobs` (active), `jobs_total`, `jobs_scored`, `jobs_high_match`,
+`jobs_by_provider`, `candidate_profiles`, `applications`, `applications_active`,
+`followups_due`, `shortlisted_jobs`, `active_runs`, `campaigns`,
+`email_classifications`, `recent_runs`, `top_companies`, `providers`,
+`generated_at`.
 
 `contacts_verified` counts **provider- or SMTP-verified mailboxes only**.
 Domain-validated addresses are listed in `email_classifications` and are not
@@ -255,13 +258,32 @@ existing data is retained; export excludes them permanently.
   "max_companies": 25,
   "min_confidence": 0.55,
   "discovery_frequency": "manual",
-  "scoring_config": {"weights": {"department": 30, "seniority": 25, "employment": 20, "geography": 15, "hiring": 10}}
+  "scoring_config": {"weights": {"department": 30, "seniority": 25, "employment": 20, "geography": 15, "hiring": 10}},
+  "job_boards": ["bayt"],
+  "job_search_terms": ["QA Automation Engineer", "SDET"],
+  "jobs_per_query": 15,
+  "job_age_hours": 72,
+  "min_job_score": 60,
+  "job_enrichment_enabled": true,
+  "contact_discovery_enabled": true
 }
 ```
 
 `discovery_frequency` is one of `manual`, `hourly`, `daily`, `weekly`,
 `monthly`; anything else is a `422`. `CampaignOut` includes `last_run_at` and
-`next_run_at`, and `PATCH` accepts `discovery_frequency` and `status`.
+`next_run_at`, plus the job discovery fields above; `PATCH` accepts
+`discovery_frequency`, `status` and all job discovery fields. When
+`job_search_terms` is empty the target titles are used; locations come from
+`target_cities` (a UAE city is formatted as `City, UAE` for JobSpy).
+
+### `POST /api/campaigns/{id}/discover-jobs` → 202 `RunOut`
+
+Queues only the `discover_job_listings` stage for the campaign. It searches the
+configured boards through the robots-gated JobSpy provider and enqueues
+`score_jobs` (then `score_job_contacts`) and `enrich_company` for newly created
+companies when enabled. `POST /api/campaigns/{id}/run` still runs the full
+campaign chain and also enqueues job-board discovery when search terms/titles
+are configured.
 
 ### `GET /api/campaigns/{id}` / `PATCH /api/campaigns/{id}`
 
@@ -288,6 +310,97 @@ finding them again.
   }
 ]
 ```
+
+## Jobs, candidate profiles and applications
+
+All routes below are protected when `ADMIN_API_KEY` is set.
+
+### `GET /api/jobs`
+
+Query params: `q`/`query`, `company`, `city`, `provider`, `board`,
+`workplace_type`, `min_score` (0–100), `active` (`true`/`false`/`all`, default
+`true`), `profile_id`, `limit` (1–200), `offset`. Returns
+`{items, total, limit, offset}`. With `profile_id` the score filter uses that
+profile's `JobMatch.score`; otherwise it uses `JobOpening.relevance_score`.
+
+### `GET /api/jobs/{id}` → `JobDetailOut`
+
+Job fields plus `sources` (one row per provider record with `url`, `apply_url`,
+`provider`, `board`, `external_id`, `raw` stripped), `matches` (scores,
+matching/missing skills, disqualifiers, reasons, breakdown, recommended CV),
+`contacts` (role-ranked) and `applications`.
+
+### `GET /api/jobs/{id}/matches?profile_id=` → `JobMatchOut[]`
+
+### `POST /api/jobs/{id}/score`
+
+Optional body `{"profile_id": "<uuid>"}`; scores for that profile or all active
+candidate profiles and upserts `JobMatch` rows. No network or paid provider is
+used; optional local LLM adjustment stays off unless configured.
+
+### `GET /api/jobs/{id}/contacts?role=` → `JobContactOut[]`
+
+Only approved, exportable, non-suppressed emails are returned in `emails`.
+Inferred or unapproved values never appear; `has_exportable_email` and
+`approved_for_outreach` explain why a contact has no address.
+
+### `POST /api/jobs/{id}/contacts/score`
+
+Re-ranks the company's people for the job (role fit, department, seniority,
+contactability) and stores the top `JOB_CONTACTS_PER_JOB` as `JobContact` rows.
+
+### Candidate profiles and CVs
+
+- `GET /api/candidate-profiles` / `POST /api/candidate-profiles` (201, duplicate
+  name → 409)
+- `GET /api/candidate-profiles/{id}` /
+  `PATCH /api/candidate-profiles/{id}`
+- `POST /api/candidate-profiles/{id}/cvs` (201; `is_default=true` clears other
+  defaults; duplicate name → 409)
+- `PATCH /api/candidate-cvs/{id}`
+
+Profiles carry target titles/locations/countries, work modes, skills,
+experience, salary, exclusions, minimum score and CVs. Matching weights are
+documented in `docs/ARCHITECTURE.md`.
+
+### Applications
+
+- `GET /api/applications?status=&job_id=&profile_id=&limit=&offset=` →
+  `ApplicationOut[]`
+- `GET /api/applications/followups?limit=` → due follow-ups (including
+  `follow_up_required` without a date)
+- `GET /api/applications/export?profile_id=&statuses=` → approved-only
+  shortlist JSON (`approved_only: true`); contacts are included only when
+  approved for outreach and still carry a published/provider-verified/
+  domain-validated email; suppression is re-checked at read time
+- `POST /api/applications` (201) — body `job_id`, optional `profile_id`, `cv_id`,
+  `status` (default `discovered`), `notes`, `follow_up_at`, `applied_at`,
+  `interview_at`. Duplicate job application → 409; invalid status → 422.
+- `GET /api/applications/{id}` → `ApplicationDetailOut` with append-only
+  `events` and `contacts`
+- `PATCH /api/applications/{id}` — validated `status` transition, `notes`,
+  `follow_up_at`, `interview_at`, `cv_id`, `note`. Invalid transition → 409.
+- `POST /api/applications/{id}/contacts` (201) — `person_id`, `channel`
+  (default `email`), optional `contact_method_id`, `status` (`planned`,
+  `contacted`, `responded`, `bounced`, `skipped`), `job_contact_id`, `notes`,
+  `draft_text`, `follow_up_at`. Duplicate person+channel on an application → 409;
+  inferred/suppressed/unapproved people cannot be marked `contacted` → 403.
+- `GET /api/applications/contacts/{contact_id}` /
+  `PATCH /api/applications/contacts/{contact_id}` — validated contact status
+  transitions; `contacted` requires an approved exportable email.
+
+Statuses: `discovered`, `shortlisted`, `not_relevant`, `ready_to_apply`,
+`applied`, `contacted_recruiter`, `follow_up_required`,
+`interview_scheduled`, `rejected`, `offer_received`, `closed`, `expired`.
+Every change appends an `ApplicationEvent`; repeating the same status is
+idempotent. Nothing sends messages or submits applications.
+
+### `POST /api/maintenance` → `MaintenanceOut`
+
+Runs the idempotent maintenance tick: deactivates stale jobs/sources, expires
+pre-application rows for inactive jobs, moves due applied/contacted/interview
+applications to `follow_up_required`, and stores the summary in
+`app_settings["maintenance:last_run"]`.
 
 ## Runs
 
@@ -423,7 +536,10 @@ contact method.
 
 ## MCP server
 
-Run `python -m app.mcp_server`. Ten tools:
+Run `python -m app.mcp_server`. 24 tools: 10 original company/people/run tools
+plus 14 job/candidate/application tools. Consequential tools return
+`{"error": "... requires explicit approval ...", "approval_required": true}`
+unless called with `approved=true`.
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
@@ -437,7 +553,23 @@ Run `python -m app.mcp_server`. Ten tools:
 | `provider_status` | — | provider health and cost |
 | `suppress` | `value`, `entry_type="email"`, `reason` | suppression row |
 | `classification_legend` | — | what each classification means |
+| `search_jobs` | `query`, `company`, `city`, `provider`, `board`, `min_score`, `active_only`, `limit`, `offset` | stored jobs with provenance/scores |
+| `list_jobs` | `provider`, `board`, `company`, `city`, `min_score`, `include_inactive`, `profile_id`, `limit`, `offset` | stored jobs |
+| `get_job` | `job_id` | job + sources + matches + contacts + applications |
+| `get_job_matches` | `job_id`, `profile_id` optional | scores, reasons, missing skills, CV advice |
+| `get_job_contacts` | `job_id`, `role` optional | ranked contacts; approved exportable emails only |
+| `start_job_discovery` | `campaign_id` or `search_terms`, `locations`, `sites`, `results_per_query`, `wait=false`, **`approved=true`** | run id/status/stats |
+| `get_discovery_status` | `run_id` optional, `limit` | run + tasks or recent runs/campaigns/maintenance |
+| `enrich_job_company` | `job_id`, `wait=false`, **`approved=true`** | company enrichment run |
+| `find_job_hiring_managers` | `job_id` | hiring managers, internal and agency recruiters |
+| `get_application_history` | `application_id` or `job_id` | application + events + contacts |
+| `list_pending_followups` | `limit` | due follow-ups |
+| `update_application_status` | `application_id`, `status`, `note`, `follow_up_at`, `interview_at`, **`approved=true`** | validated transition + history |
+| `export_shortlisted_jobs` | `profile_id` optional, `statuses` optional, **`approved=true`** | approved-only shortlist JSON |
+| `get_provider_health` | — | provider health, enabled flags, 24h usage and JobSpy operation stats |
 
 MCP tools share the same database session factory as the API. `start_discovery`
-with `wait=true` executes inline and can take minutes; with a worker running,
-prefer `wait=false` and poll `get_run`.
+and `start_job_discovery`/`enrich_job_company` with `wait=true` execute inline
+and can take minutes; with a worker running, prefer `wait=false` and poll
+`get_discovery_status`. `export_shortlisted_jobs` enforces the same
+approved+exportable+not-suppressed contact rules as the REST export.

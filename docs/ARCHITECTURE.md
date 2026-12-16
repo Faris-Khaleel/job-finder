@@ -19,7 +19,7 @@ service layer. There is no message broker and no microservice mesh.
                                    │
                         ┌──────────▼──────────┐
                         │  PostgreSQL         │
-                        │  21 tables          │
+                        │  29 tables          │
                         └──────────┬──────────┘
                                    │
               ┌────────────────────┼────────────────────┐
@@ -40,6 +40,7 @@ Everything that talks to the outside world implements an interface in
 | `ContactEnrichmentProvider` | public site emails, pattern inference | — |
 | `ContactVerificationProvider` | `LocalEmailVerifier` (syntax, DNS/MX, optional SMTP) | Hunter |
 | `JobDiscoveryProvider` | `ATSJobDiscovery` (Greenhouse, Lever, Ashby, Pinpoint, careers page) | — |
+| `JobSearchProvider` | — | `JobSpyJobProvider` (robots-gated, per-site isolated; pinned `python-jobspy==1.5.0`) |
 | `LLMProvider` | `OllamaProvider` (optional, disabled) | — |
 
 `ProviderBundle` (`app/pipeline/context.py`) decides which implementation is
@@ -57,28 +58,40 @@ session, so a rolled-back stage never loses cost accounting.
    LinkedIn URL, locations and sources are extracted and written as evidence.
 4. **Discover jobs.** ATS feeds first, careers page second. Each job gets a
    department; the aggregate becomes a hiring signal.
-5. **Discover people.** Team/leadership pages and public profile snippets.
+5. **Discover job board listings.** Campaign search terms/locations/boards go
+   through `JobSpyJobProvider` (robots pre-check, per-site isolation, rate
+   limits, retries/timeout/cancel, age/location filters). Each provider row is
+   preserved as a `JobSource`; canonical roles are deduped across providers
+   without merging distinct titles or cities.
+6. **Score jobs and rank job contacts.** Deterministic candidate matching
+   (`JobMatch`) explains skills, experience, location, salary, lexical
+   similarity, disqualifiers and recommended CV. Per-job contacts (`JobContact`)
+   distinguish hiring managers, internal/agency recruiters and employees.
+   Newly discovered companies can enqueue company enrichment.
+7. **Discover people.** Team/leadership pages and public profile snippets.
    Results must name the company in the title or snippet, with the person's own
    name removed first so "Tamara" the person is not "Tamara" the company.
-6. **Enrich contacts.** Published emails on the company site, then pattern
+8. **Enrich contacts.** Published emails on the company site, then pattern
    inference. Role inboxes (`info@`, `careers@`) are company channels, not
    people.
-7. **Verify contacts.** Syntax → disposable/role check → DNS → MX → optional
+9. **Verify contacts.** Syntax → disposable/role check → DNS → MX → optional
    SMTP RCPT probe → catch-all detection. Classification only moves up when a
    check actually passes.
-8. **Score and select.** 0–100 relevance per person; the top N per company are
-   attached to the campaign as candidates.
-9. **Review.** A human approves or rejects. Approval is the only path to
-   `outreach_status = approved`.
-10. **Export.** JSON or CSV, approved records only, suppression checked at read
-    time.
+10. **Score and select.** 0–100 relevance per person; the top N per company are
+    attached to the campaign as candidates.
+11. **Review.** A human approves or rejects. Approval is the only path to
+    `outreach_status = approved`.
+12. **Export and track.** JSON or CSV, approved records only, suppression
+    checked at read time. Applications move through validated lifecycle
+    statuses with append-only events, follow-up dates and duplicate-outreach
+    refusal; nothing is sent or submitted automatically.
 
 ## Pipeline stages
 
 The requirement described fourteen conceptual steps. The implementation
-collapses them into **seven idempotent task types**, because several steps share
-one scrape and one database transaction and splitting them would add queue
-round-trips without adding recoverability. The mapping is explicit:
+collapses them into **eleven idempotent task types**, because several steps
+share one scrape and one database transaction and splitting them would add
+queue round-trips without adding recoverability. The mapping is explicit:
 
 | Task stage | Conceptual steps covered |
 | --- | --- |
@@ -89,6 +102,10 @@ round-trips without adding recoverability. The mapping is explicit:
 | `enrich_contacts` | published-email extraction, pattern inference, role-inbox separation, contact dedupe |
 | `verify_contacts` | syntax, disposable domain, DNS, MX, SMTP probe, catch-all, classification merge |
 | `score_contacts` | context assembly, weighted scoring, ranking, campaign selection with a relevance floor |
+| `discover_job_listings` | campaign search plan, robots-gated JobSpy search, source normalization/dedupe, campaign attachment, scoring/enrichment follow-ups |
+| `score_jobs` | deterministic job matching per active candidate profile, relevance refresh, job-contact follow-up |
+| `score_job_contacts` | per-job contact role classification and relevance ranking for campaign jobs |
+| `expire_jobs` | freshness expiry for jobs/sources and pre-application expiry for inactive jobs |
 
 Each stage:
 
@@ -168,6 +185,32 @@ database override from Settings applies; otherwise the defaults do.
 target department **and** the company has an open role in that same department.
 Everything else is `inferred`. This is displayed verbatim in the UI.
 
+### Job ↔ candidate matching
+
+`score_job_for_profile` scores each active job 0–100 with weighted components:
+title/role (22), skills (28), experience/seniority (14), location/workplace
+(16), industry (6), salary (6) and deterministic lexical similarity (8). Only
+applicable components are normalised, so an empty profile never receives a fake
+neutral score. Hard disqualifiers (inactive/expired posting, excluded
+title/keyword/company, sponsorship conflict, inactive profile) force failure.
+Each result stores matching/missing skills, reasons, per-component breakdown and
+a recommended CV chosen by role/keyword/skill overlap. Optional local LLM
+adjustment runs only after deterministic scoring, only above
+`CANDIDATE_LLM_SCORE_FLOOR`, only when `CANDIDATE_LLM_ENABLED` and
+`OLLAMA_ENABLED` are true, and is clamped to ±`CANDIDATE_LLM_MAX_ADJUSTMENT`.
+
+### Job contacts and applications
+
+`JobContact` ranks people already tied to the job's company by role
+(hiring manager, internal recruiter, agency recruiter, employee, other),
+department, seniority and contactability. The API/MCP/dashboard only expose
+approved, exportable, non-suppressed contact emails; inferred addresses never
+appear. `JobApplication` has one row per job with validated status transitions,
+append-only `ApplicationEvent` rows, CV/notes/follow-up fields and unique
+`(application_id, person_id, channel)` outreach rows. Due follow-ups move to
+`follow_up_required` during maintenance; duplicates are refused; nothing is
+sent or submitted.
+
 ## Scheduling, retention and observability
 
 - **Campaign scheduler.** On each worker maintenance tick
@@ -180,6 +223,11 @@ Everything else is `inferred`. This is displayed verbatim in the UI.
   already attached to the campaign (`campaign_companies`) and skips search
   discovery when any are attached, so a curated campaign never fills up with
   job-board/listicle domains returned by search.
+- **Maintenance tick.** The worker also calls `run_maintenance`: deactivates
+  stale/expired jobs and sources (freshness window), expires pre-application
+  rows for inactive jobs, moves due applied/contacted/interview applications to
+  `follow_up_required`, and stores a summary in
+  `app_settings["maintenance:last_run"]`. It is idempotent and safe to retry.
 - **Retention.** See `docs/SECURITY.md` for the exact purge policy. People get
   `freshness_expires_at` when discovered; companies get it on enrichment. The
   worker tick calls `purge_expired`; `leadforge purge [--dry-run]` runs it
@@ -222,15 +270,18 @@ The browser never sees the API key: server components call
 `/api/proxy/[...path]`, which forwards to FastAPI with the key injected
 server-side. The proxy is same-origin, which also avoids CORS in production.
 
-Pages: Overview, Companies (+detail), People (+detail), Campaigns (+detail),
-Runs (+detail), Settings.
+Pages: Overview, Jobs (+detail), Applications (+detail), Companies (+detail),
+People (+detail), Campaigns (+detail), Runs (+detail), Settings, Job hunt.
 
 ## MCP
 
-`app/mcp_server.py` exposes ten tools over the MCP SDK 2.x
-(`mcp.server.mcpserver.MCPServer`; the older `FastMCP` name no longer exists).
-Tools are thin wrappers over the same queries as the REST API. `suppress` and
-`start_discovery` are the only mutating tools; neither sends messages.
+`app/mcp_server.py` exposes 24 tools over the MCP SDK 2.x
+(`mcp.server.mcpserver.MCPServer`; the older `FastMCP` name no longer exists):
+10 company/people/run tools plus 14 job/candidate/application tools. Tools are
+thin wrappers over the same service/query layer as the REST API. Consequential
+tools (`start_job_discovery`, `enrich_job_company`, `update_application_status`,
+`export_shortlisted_jobs`) refuse unless called with `approved=true`; none of
+the tools send messages or submit applications.
 
 ## Failure handling
 
