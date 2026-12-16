@@ -80,3 +80,26 @@ class OutreachStatus(enum.StrEnum):
     NEEDS_REVIEW = "needs_review"
     APPROVED = "approved"
     SUPPRESSED = "suppressed"
+
+
+class ApplicationStatus(enum.StrEnum):
+    DISCOVERED = "discovered"
+    SHORTLISTED = "shortlisted"
+    NOT_RELEVANT = "not_relevant"
+    READY_TO_APPLY = "ready_to_apply"
+    APPLIED = "applied"
+    CONTACTED_RECRUITER = "contacted_recruiter"
+    FOLLOW_UP_REQUIRED = "follow_up_required"
+    INTERVIEW_SCHEDULED = "interview_scheduled"
+    REJECTED = "rejected"
+    OFFER_RECEIVED = "offer_received"
+    CLOSED = "closed"
+    EXPIRED = "expired"
+
+
+class JobContactRole(enum.StrEnum):
+    HIRING_MANAGER = "hiring_manager"
+    INTERNAL_RECRUITER = "internal_recruiter"
+    AGENCY_RECRUITER = "agency_recruiter"
+    EMPLOYEE = "employee"
+    OTHER = "other"

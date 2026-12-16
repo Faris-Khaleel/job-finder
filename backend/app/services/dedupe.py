@@ -49,17 +49,34 @@ def find_or_create_company(
         return existing, False
 
     normalized = normalize_company_name(name)
-    if d is None and normalized:
+    if normalized:
         # Companies seen without a domain get a placeholder ``pending-*.invalid``
         # domain so the unique constraint holds. They are still "no domain" for
         # deduplication purposes, otherwise every retry would create a new row.
-        existing = db.scalar(
+        # If a domain is later learned for the exact same normalised name, the
+        # placeholder is promoted in place instead of creating a duplicate.
+        existing = db.scalars(
             select(Company).where(
                 Company.normalized_name == normalized,
                 or_(Company.domain.is_(None), Company.domain.like("pending-%.invalid")),
             )
-        )
+        ).first()
         if existing:
+            if d:
+                existing.domain = d
+                if not existing.website_url and website_url:
+                    existing.website_url = website_url
+                if db.scalar(select(CompanyDomain).where(CompanyDomain.domain == d)) is None:
+                    db.add(
+                        CompanyDomain(
+                            company_id=existing.id,
+                            domain=d,
+                            is_primary=True,
+                            source_url=source_url,
+                        )
+                    )
+            if source_url:
+                _add_source(db, existing, source_url, source_type)
             return existing, False
 
     if not d and not normalized:

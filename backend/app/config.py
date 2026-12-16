@@ -77,10 +77,15 @@ class Settings(BaseSettings):
     jobspy_fetch_description: bool = False
     jobspy_max_age_days: int = 30
     job_freshness_days: int = 14
+    job_dedupe_window_days: int = 30
 
     # --- candidate matching ------------------------------------------------
     candidate_match_threshold: float = 60.0
+    candidate_semantic_enabled: bool = True
     candidate_llm_enabled: bool = False
+    candidate_llm_score_floor: float = 55.0
+    candidate_llm_max_adjustment: float = 8.0
+    job_contacts_per_job: int = 5
 
     # --- llm --------------------------------------------------------------
     ollama_url: str = "http://localhost:11434"

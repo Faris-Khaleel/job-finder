@@ -141,6 +141,7 @@ class JobRecord:
     company_name: str | None = None
     company_domain: str | None = None
     company_url: str | None = None
+    apply_url: str | None = None
     description: str | None = None
     location_city: str | None = None
     location_country: str | None = None

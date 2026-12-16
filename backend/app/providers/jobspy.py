@@ -260,6 +260,7 @@ def map_jobspy_row(row: dict[str, Any], site: str) -> JobRecord | None:
         return None
 
     company_url = _clean_str(row.get("company_url_direct")) or _clean_str(row.get("company_url"))
+    apply_url = _clean_str(row.get("job_url_direct"))
     location = _clean_str(row.get("location"))
     location_city, location_country = _split_location(location)
 
@@ -297,6 +298,7 @@ def map_jobspy_row(row: dict[str, Any], site: str) -> JobRecord | None:
         company_name=_clean_str(row.get("company")),
         company_url=company_url,
         company_domain=None,
+        apply_url=apply_url[:1024] if apply_url else None,
         description=_clean_str(row.get("description")),
         location_city=location_city,
         location_country=location_country,
