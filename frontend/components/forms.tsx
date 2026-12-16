@@ -194,6 +194,7 @@ export function SettingsForm({ settings }: { settings: Settings }) {
   const [weights, setWeights] = useState<Record<string, number>>(settings.weights);
   const [contacts, setContacts] = useState(settings.default_contacts_per_company);
   const [publish, setPublish] = useState(settings.min_publish_confidence);
+  const [minRelevance, setMinRelevance] = useState(settings.min_relevance_score ?? 0);
   const [retention, setRetention] = useState(settings.retention_days);
 
   const total = Object.values(weights).reduce((sum, value) => sum + Number(value), 0);
@@ -208,6 +209,7 @@ export function SettingsForm({ settings }: { settings: Settings }) {
         scoring_weights: weights,
         default_contacts_per_company: Number(contacts),
         min_publish_confidence: Number(publish),
+        min_relevance_score: Number(minRelevance),
         retention_days: Number(retention),
       });
       setSaved(true);
@@ -277,6 +279,18 @@ export function SettingsForm({ settings }: { settings: Settings }) {
             max={1}
             value={publish}
             onChange={(event) => setPublish(Number(event.target.value))}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="min-relevance">Minimum relevance score (0–100)</label>
+          <input
+            id="min-relevance"
+            className="input"
+            type="number"
+            min={0}
+            max={100}
+            value={minRelevance}
+            onChange={(event) => setMinRelevance(Number(event.target.value))}
           />
         </div>
         <div className="field">

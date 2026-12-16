@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.db import SessionLocal
 from app.models import ProviderUsage
-from app.providers.base import ScrapingProvider
+from app.providers.base import ProviderBlocked, ScrapingProvider
 from app.providers.email import (
     HunterVerifier,
     LocalEmailVerifier,
@@ -71,6 +71,10 @@ class ProviderBundle:
         for provider in [self.scraper, *self.fallbacks]:
             try:
                 page = provider.scrape(url)
+            except ProviderBlocked:
+                # A robots/SSRF refusal is final: never try a fallback that
+                # might bypass the same policy.
+                raise
             except Exception as exc:
                 errors.append(f"{provider.name}: {exc}")
                 continue
@@ -78,7 +82,7 @@ class ProviderBundle:
                 return page
             errors.append(f"{provider.name}: thin content ({len(page.text)} chars)")
             if page is not None and page.blocked:
-                break
+                raise ProviderBlocked(f"{provider.name}: blocked {url}")
         if page is None:
             raise RuntimeError(f"all scrapers failed for {url}: {'; '.join(errors)}")
         page.error = page.error or "; ".join(errors[-2:])
@@ -124,7 +128,10 @@ def build_providers(run_id: Any = None) -> ProviderBundle:
         pattern_email=PatternInferenceProvider(usage_recorder=recorder, run_id=run_id),
         verifier=verifier,
         paid_verifier=HunterVerifier(
-            settings.hunter_api_key, usage_recorder=recorder, run_id=run_id
+            settings.hunter_api_key,
+            enabled=settings.hunter_enabled,
+            usage_recorder=recorder,
+            run_id=run_id,
         ),
         settings=settings,
     )

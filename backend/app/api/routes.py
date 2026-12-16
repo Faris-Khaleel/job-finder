@@ -3,6 +3,8 @@ from __future__ import annotations
 import csv
 import io
 import json
+import logging
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -63,8 +65,15 @@ from app.models import (
 )
 from app.pipeline.runner import create_run
 from app.services.dedupe import find_or_create_company, get_company_by_domain
-from app.services.normalize import normalize_email
 from app.services.scoring import parse_score_breakdown
+from app.services.suppression import (
+    email_suppressed,
+    normalize_suppression_value,
+    person_suppression_reason,
+    reconcile_all_people,
+)
+
+logger = logging.getLogger(__name__)
 
 api = APIRouter(prefix="/api")
 protected = APIRouter(prefix="/api", dependencies=[Depends(require_api_key)])
@@ -73,8 +82,14 @@ ELIGIBLE_CLASSIFICATIONS = {
     ContactClassification.PUBLICLY_PUBLISHED.value,
     ContactClassification.PROVIDER_VERIFIED.value,
     ContactClassification.DOMAIN_VALIDATED.value,
-    ContactClassification.CATCH_ALL.value,
 }
+
+
+def _is_exportable_contact(method: ContactMethod) -> bool:
+    """Pattern-inferred contacts are never exportable, whatever MX says."""
+    return (
+        method.classification in ELIGIBLE_CLASSIFICATIONS and method.provider != "pattern_inference"
+    )
 
 
 def _utcnow() -> datetime:
@@ -99,25 +114,26 @@ def _best_contact(methods: list[ContactMethod]) -> ContactMethod | None:
     return best
 
 
-def _is_eligible(person: Person, best: ContactMethod | None) -> bool:
+def _is_eligible(db: Session, person: Person, best: ContactMethod | None) -> bool:
     return bool(
         person.review_status == ReviewStatus.APPROVED.value
         and not person.suppressed
+        and person_suppression_reason(db, person) is None
         and best is not None
-        and best.classification in ELIGIBLE_CLASSIFICATIONS
-        and best.classification != ContactClassification.CATCH_ALL.value
+        and _is_exportable_contact(best)
     )
 
 
-def _recompute_outreach(person: Person, methods: list[ContactMethod]) -> None:
+def _recompute_outreach(db: Session, person: Person, methods: list[ContactMethod]) -> None:
     best = _best_contact(methods)
-    if person.suppressed:
+    if person.suppressed or person_suppression_reason(db, person):
+        person.suppressed = True
         person.outreach_status = OutreachStatus.SUPPRESSED.value
         return
     if person.review_status != ReviewStatus.APPROVED.value:
         person.outreach_status = OutreachStatus.NEEDS_REVIEW.value
         return
-    if _is_eligible(person, best):
+    if _is_eligible(db, person, best):
         person.outreach_status = OutreachStatus.APPROVED.value
     else:
         person.outreach_status = OutreachStatus.NOT_ELIGIBLE.value
@@ -148,6 +164,8 @@ def _person_out(db: Session, person: Person, company_name: str | None = None) ->
         outreach_status=person.outreach_status,
         suppressed=person.suppressed,
         headline=person.headline,
+        notes=person.notes,
+        approved_at=person.approved_at,
         discovered_at=person.discovered_at,
         best_contact_classification=best.classification if best else None,
         email=best.value if best else None,
@@ -159,16 +177,25 @@ def _person_out(db: Session, person: Person, company_name: str | None = None) ->
 # ---------------------------------------------------------------------------
 
 
+_HEALTH_CACHE: dict[str, tuple[float, tuple[bool, str, int | None]]] = {}
+_HEALTH_TTL_SECONDS = 30.0
+
+
 @api.get("/health", response_model=HealthOut)
 def health(db: Session = Depends(get_db)) -> HealthOut:
     db_ok = True
     try:
         db.execute(select(1))
     except Exception:
+        db.rollback()
         db_ok = False
-    return HealthOut(
-        status="ok" if db_ok else "degraded", database=db_ok, providers=_provider_status(db)
-    )
+    providers: list[ProviderStatus] = []
+    if db_ok:
+        try:
+            providers = _provider_status(db)
+        except Exception as exc:
+            logger.warning("provider health check failed: %s", exc)
+    return HealthOut(status="ok" if db_ok else "degraded", database=db_ok, providers=providers)
 
 
 def _provider_status(db: Session) -> list[ProviderStatus]:
@@ -193,6 +220,14 @@ def _provider_status(db: Session) -> list[ProviderStatus]:
     if settings.ollama_enabled:
         candidates.append(OllamaProvider())
     candidates.append(LocalEmailVerifier())
+    from app.providers.email import HunterVerifier
+
+    candidates.append(
+        HunterVerifier(
+            settings.hunter_api_key,
+            enabled=settings.hunter_enabled,
+        )
+    )
 
     since = _utcnow() - timedelta(hours=24)
     usage_rows = db.execute(
@@ -208,15 +243,20 @@ def _provider_status(db: Session) -> list[ProviderStatus]:
 
     out: list[ProviderStatus] = []
     for provider in candidates:
-        try:
-            health_result = provider.health_check()
-            healthy, detail, latency = (
-                health_result.healthy,
-                health_result.detail,
-                health_result.latency_ms,
-            )
-        except Exception as exc:
-            healthy, detail, latency = False, str(exc), None
+        cached = _HEALTH_CACHE.get(provider.name)
+        if cached and (time.monotonic() - cached[0]) < _HEALTH_TTL_SECONDS:
+            healthy, detail, latency = cached[1]
+        else:
+            try:
+                health_result = provider.health_check()
+                healthy, detail, latency = (
+                    health_result.healthy,
+                    health_result.detail,
+                    health_result.latency_ms,
+                )
+            except Exception as exc:
+                healthy, detail, latency = False, str(exc), None
+            _HEALTH_CACHE[provider.name] = (time.monotonic(), (healthy, detail, latency))
         requests, cost = usage.get(provider.name, (0, 0.0))
         out.append(
             ProviderStatus(
@@ -495,7 +535,7 @@ def company_jobs(company_id: uuid.UUID, db: Session = Depends(get_db)) -> list[J
     rows = db.scalars(
         select(JobOpening)
         .where(JobOpening.company_id == company_id)
-        .order_by(JobOpening.first_seen_at.desc())
+        .order_by(JobOpening.last_seen_at.desc(), JobOpening.created_at.desc())
         .limit(500)
     ).all()
     return [JobOut.model_validate(r) for r in rows]
@@ -626,21 +666,27 @@ def update_person(
     if not person:
         raise HTTPException(404, "person not found")
     data = payload.model_dump(exclude_unset=True)
+    methods = db.scalars(select(ContactMethod).where(ContactMethod.person_id == person.id)).all()
+    if "notes" in data:
+        person.notes = data["notes"]
     if "review_status" in data and data["review_status"] is not None:
         person.review_status = data["review_status"]
+        if person.review_status == ReviewStatus.APPROVED.value:
+            person.approved_at = person.approved_at or _utcnow()
+        else:
+            person.approved_at = None
     if "outreach_status" in data and data["outreach_status"] is not None:
-        methods = db.scalars(
-            select(ContactMethod).where(ContactMethod.person_id == person.id)
-        ).all()
         best = _best_contact(methods)
         requested = data["outreach_status"]
-        if requested == OutreachStatus.APPROVED.value and not _is_eligible(person, best):
+        if requested == OutreachStatus.APPROVED.value and not _is_eligible(db, person, best):
             raise HTTPException(
                 409,
-                "cannot approve outreach: the person needs review approval and a published, "
-                "verified or domain-validated email",
+                "cannot approve outreach: the person needs review approval, must not be "
+                "suppressed, and needs a published, verified or domain-validated email",
             )
         person.outreach_status = requested
+    elif "review_status" in data:
+        _recompute_outreach(db, person, methods)
     db.commit()
     db.refresh(person)
     company = db.get(Company, person.current_company_id) if person.current_company_id else None
@@ -656,10 +702,14 @@ def review_person(
         raise HTTPException(404, "person not found")
     methods = db.scalars(select(ContactMethod).where(ContactMethod.person_id == person.id)).all()
     if payload.decision == "approve":
+        if person_suppression_reason(db, person):
+            raise HTTPException(409, "person is on the suppression list")
         person.review_status = ReviewStatus.APPROVED.value
-        _recompute_outreach(person, methods)
+        person.approved_at = _utcnow()
+        _recompute_outreach(db, person, methods)
     else:
         person.review_status = ReviewStatus.REJECTED.value
+        person.approved_at = None
         person.outreach_status = OutreachStatus.NOT_ELIGIBLE.value
     db.commit()
     db.refresh(person)
@@ -814,6 +864,14 @@ def get_run(run_id: uuid.UUID, db: Session = Depends(get_db)) -> RunDetail:
 
 @protected.post("/runs", response_model=RunOut, status_code=202)
 def start_run(payload: RunCreate, db: Session = Depends(get_db)) -> RunOut:
+    from app.pipeline.stages import STAGES
+
+    if payload.campaign_id and not db.get(Campaign, payload.campaign_id):
+        raise HTTPException(404, "campaign not found")
+    if payload.company_id and not db.get(Company, payload.company_id):
+        raise HTTPException(404, "company not found")
+    if payload.start_stage and payload.start_stage not in STAGES:
+        raise HTTPException(422, f"unknown stage: {payload.start_stage}")
     run = create_run(
         db,
         campaign_id=payload.campaign_id,
@@ -833,10 +891,20 @@ def cancel_run(run_id: uuid.UUID, db: Session = Depends(get_db)) -> RunOut:
     run = db.get(DiscoveryRun, run_id)
     if not run:
         raise HTTPException(404, "run not found")
+    from app.models import DiscoveryTask
+
     run.cancel_requested = True
     if run.status in {"pending", "running"}:
         run.status = "cancelled"
         run.finished_at = _utcnow()
+    pending = db.scalars(
+        select(DiscoveryTask).where(
+            DiscoveryTask.run_id == run.id, DiscoveryTask.status == "pending"
+        )
+    ).all()
+    for task in pending:
+        task.status = "skipped"
+        task.finished_at = _utcnow()
     db.commit()
     db.refresh(run)
     return RunOut.model_validate(run)
@@ -895,11 +963,16 @@ def update_settings(payload: SettingsUpdate, db: Session = Depends(get_db)) -> S
     data = dict(row.value) if row and row.value else {}
     updates = payload.model_dump(exclude_unset=True, exclude_none=True)
     if "scoring_weights" in updates:
-        total = sum(updates["scoring_weights"].values())
+        effective = dict(get_settings_api(db).weights)
+        unknown = set(updates["scoring_weights"]) - set(effective)
+        if unknown:
+            raise HTTPException(422, f"unknown scoring weight(s): {', '.join(sorted(unknown))}")
+        merged_weights = {**effective, **updates["scoring_weights"]}
+        total = sum(max(0.0, float(v)) for v in merged_weights.values())
         if total <= 0:
             raise HTTPException(422, "scoring weights must sum to a positive value")
         data["scoring_weights"] = {
-            k: round(float(v) * 100.0 / total, 2) for k, v in updates["scoring_weights"].items()
+            k: round(max(0.0, float(v)) * 100.0 / total, 2) for k, v in merged_weights.items()
         }
     for key, value in updates.items():
         if key != "scoring_weights":
@@ -925,9 +998,7 @@ def list_suppressions(db: Session = Depends(get_db)) -> list[SuppressionOut]:
 
 @protected.post("/suppressions", response_model=SuppressionOut, status_code=201)
 def add_suppression(payload: SuppressionCreate, db: Session = Depends(get_db)) -> SuppressionOut:
-    normalized = (
-        normalize_email(payload.value) if payload.type == "email" else payload.value.strip().lower()
-    )
+    normalized = normalize_suppression_value(payload.type, payload.value)
     if not normalized:
         raise HTTPException(422, "invalid suppression value")
     existing = db.scalar(
@@ -945,15 +1016,8 @@ def add_suppression(payload: SuppressionCreate, db: Session = Depends(get_db)) -
         reason=payload.reason,
     )
     db.add(entry)
-    if payload.type == "email":
-        methods = db.scalars(
-            select(ContactMethod).where(ContactMethod.normalized_value == normalized)
-        ).all()
-        for method in methods:
-            person = db.get(Person, method.person_id)
-            if person:
-                person.suppressed = True
-                person.outreach_status = OutreachStatus.SUPPRESSED.value
+    db.flush()
+    reconcile_all_people(db)
     db.commit()
     db.refresh(entry)
     return SuppressionOut.model_validate(entry)
@@ -965,6 +1029,8 @@ def delete_suppression(entry_id: uuid.UUID, db: Session = Depends(get_db)) -> Re
     if not entry:
         raise HTTPException(404, "suppression not found")
     db.delete(entry)
+    db.flush()
+    reconcile_all_people(db)
     db.commit()
     return Response(status_code=204)
 
@@ -990,16 +1056,21 @@ def approved_records(db: Session, campaign_id: uuid.UUID | None = None) -> list[
         )
     records: list[ExportRecord] = []
     for person in db.scalars(stmt).all():
+        # Suppression is checked at read time as well as on write.
+        if person_suppression_reason(db, person):
+            continue
         methods = db.scalars(
             select(ContactMethod).where(ContactMethod.person_id == person.id)
         ).all()
+        company = db.get(Company, person.current_company_id) if person.current_company_id else None
         eligible = [
             m
             for m in methods
-            if m.classification in ELIGIBLE_CLASSIFICATIONS
-            and m.classification != ContactClassification.CATCH_ALL.value
+            if _is_exportable_contact(m) and not email_suppressed(db, m.value, company=company)
         ]
         if not eligible:
+            continue
+        if company is not None and person_suppression_reason(db, person, company=company):
             continue
         company = db.get(Company, person.current_company_id) if person.current_company_id else None
         evidence_rows = db.scalars(
@@ -1046,7 +1117,7 @@ def approved_records(db: Session, campaign_id: uuid.UUID | None = None) -> list[
                     }
                     for e in evidence_rows
                 ],
-                approved_at=company.last_verified_at if company else None,
+                approved_at=person.approved_at,
             )
         )
     return records
@@ -1093,36 +1164,38 @@ def export_approved(
             "evidence_urls",
         ]
     )
+
+    def csv_safe(value):
+        text = "" if value is None else str(value)
+        if text and text[0] in {"=", "+", "-", "@", "\t", "\r"}:
+            return "'" + text
+        return text
+
     for record in records:
         for contact in record.contacts:
-            writer.writerow(
-                [
-                    record.company,
-                    record.domain,
-                    record.company_industry or "",
-                    record.person,
-                    record.title or "",
-                    record.department,
-                    record.seniority,
-                    record.linkedin_url or "",
-                    record.location or "",
-                    record.relevance_score,
-                    record.confidence,
-                    contact.email,
-                    contact.classification,
-                    "yes" if contact.is_public else "no",
-                    contact.verified_at.isoformat() if contact.verified_at else "",
-                    " ".join(
-                        sorted(
-                            {
-                                e.get("source_url") or ""
-                                for e in record.evidence
-                                if e.get("source_url")
-                            }
-                        )
-                    ),
-                ]
-            )
+            row = [
+                record.company,
+                record.domain,
+                record.company_industry or "",
+                record.person,
+                record.title or "",
+                record.department,
+                record.seniority,
+                record.linkedin_url or "",
+                record.location or "",
+                record.relevance_score,
+                record.confidence,
+                contact.email,
+                contact.classification,
+                "yes" if contact.is_public else "no",
+                contact.verified_at.isoformat() if contact.verified_at else "",
+                " ".join(
+                    sorted(
+                        {e.get("source_url") or "" for e in record.evidence if e.get("source_url")}
+                    )
+                ),
+            ]
+            writer.writerow([csv_safe(v) for v in row])
     return Response(
         content=buffer.getvalue(),
         media_type="text/csv",

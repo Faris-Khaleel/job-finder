@@ -33,10 +33,10 @@ function StatLine({ label, value }: { label: string; value: string | number }) {
 
 export default async function RunDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { data: run, error } = await tryApi<RunDetail>(`/api/runs/${id}`);
+  const { data: run, error, status } = await tryApi<RunDetail>(`/api/runs/${id}`);
 
   if (!run) {
-    if (error?.includes("404")) notFound();
+    if (status === 404) notFound();
     return (
       <>
         <PageHeader eyebrow="Run" title="Discovery run" />

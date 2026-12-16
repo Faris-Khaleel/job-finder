@@ -21,7 +21,12 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 from sqlalchemy import func, or_, select
 
-from app.api.routes import _person_out, _provider_status, approved_records
+from app.api.routes import (
+    _is_exportable_contact,
+    _person_out,
+    _provider_status,
+    approved_records,
+)
 from app.db import SessionLocal
 from app.enums import ContactClassification, OutreachStatus, ReviewStatus
 from app.models import (
@@ -35,6 +40,12 @@ from app.models import (
     SuppressionEntry,
 )
 from app.pipeline.runner import create_run, execute_run_sync
+from app.services.suppression import (
+    email_suppressed,
+    normalize_suppression_value,
+    person_suppression_reason,
+    reconcile_all_people,
+)
 
 mcp = MCPServer(
     "leadforge",
@@ -159,6 +170,25 @@ def list_people(
                 Person.suppressed.is_(False),
             )
         rows = db.execute(stmt.order_by(Person.relevance_score.desc()).limit(min(limit, 100))).all()
+        if approved_only:
+            exportable = []
+            for person, name in rows:
+                if person_suppression_reason(db, person):
+                    continue
+                methods = db.scalars(
+                    select(ContactMethod).where(ContactMethod.person_id == person.id)
+                ).all()
+                company = (
+                    db.get(Company, person.current_company_id)
+                    if person.current_company_id
+                    else None
+                )
+                if any(
+                    _is_exportable_contact(m) and not email_suppressed(db, m.value, company=company)
+                    for m in methods
+                ):
+                    exportable.append((person, name))
+            rows = exportable
         return {
             "count": len(rows),
             "people": [_person_out(db, person, name) for person, name in rows],
@@ -314,9 +344,13 @@ def provider_status() -> dict[str, Any]:
 @mcp.tool()
 def suppress(value: str, entry_type: str = "email", reason: str = "operator request") -> dict:
     """Add an email/domain/person/company to the suppression list."""
+    if entry_type not in {"email", "domain", "person", "company"}:
+        return {"error": "entry_type must be email, domain, person or company"}
     db = SessionLocal()
     try:
-        normalized = value.strip().lower()
+        normalized = normalize_suppression_value(entry_type, value)
+        if not normalized:
+            return {"error": "invalid suppression value"}
         existing = db.scalar(
             select(SuppressionEntry).where(
                 SuppressionEntry.type == entry_type,
@@ -332,14 +366,8 @@ def suppress(value: str, entry_type: str = "email", reason: str = "operator requ
             reason=reason,
         )
         db.add(entry)
-        if entry_type == "email":
-            for method in db.scalars(
-                select(ContactMethod).where(ContactMethod.normalized_value == normalized)
-            ).all():
-                person = db.get(Person, method.person_id)
-                if person:
-                    person.suppressed = True
-                    person.outreach_status = OutreachStatus.SUPPRESSED.value
+        db.flush()
+        reconcile_all_people(db)
         db.commit()
         db.refresh(entry)
         return {"status": "created", "id": str(entry.id)}
@@ -352,7 +380,9 @@ def classification_legend() -> dict[str, str]:
     """Explain what each email classification guarantees."""
     return {
         ContactClassification.PUBLICLY_PUBLISHED.value: "Found verbatim on a public page",
-        ContactClassification.PROVIDER_VERIFIED.value: "Confirmed by a paid verification provider",
+        ContactClassification.PROVIDER_VERIFIED.value: (
+            "Mailbox accepted by SMTP RCPT probe or confirmed by a paid verification provider"
+        ),
         ContactClassification.DOMAIN_VALIDATED.value: (
             "Mail domain accepts mail (MX); mailbox unconfirmed"
         ),

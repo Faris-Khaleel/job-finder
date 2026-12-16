@@ -37,8 +37,14 @@ class SearXNGSearchProvider(SearchProvider):
         )
         self.base_url = (base_url or settings.searxng_url).rstrip("/")
         self.default_engines = [e.strip() for e in settings.searxng_engines.split(",") if e.strip()]
+        self.enabled_flag = settings.searxng_enabled
+
+    def enabled(self) -> bool:
+        return self.enabled_flag
 
     def health_check(self) -> ProviderHealth:
+        if not self.enabled_flag:
+            return ProviderHealth(self.name, False, "disabled (SEARXNG_ENABLED=false)")
         start = time.monotonic()
         try:
             resp = httpx.get(f"{self.base_url}/healthz", timeout=5.0)

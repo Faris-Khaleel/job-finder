@@ -45,6 +45,7 @@ from app.models import (
 from app.pipeline.context import ProviderBundle
 from app.providers.base import DiscoveredPerson, ScrapedPage
 from app.providers.discovery import DiscoveryCriteria, SearchEngineCompanyDiscovery
+from app.providers.email import is_role_email
 from app.providers.jobs import department_for_job, parse_jobs_from_careers_page
 from app.providers.people import profile_mentions_company
 from app.services.dedupe import (
@@ -63,6 +64,11 @@ from app.services.normalize import (
 )
 from app.services.scoring import ScoringContext, score_person
 from app.services.site import pick_pages
+from app.services.suppression import (
+    email_suppressed,
+    person_suppression_reason,
+    reconcile_person_suppression,
+)
 from app.services.titles import classify_title, matches_target_title
 
 
@@ -344,7 +350,9 @@ def stage_enrich_company(db: Session, providers: ProviderBundle, task) -> StageR
     try:
         home = providers.fetch(homepage_url)
     except Exception as exc:
-        return StageResult(stats={"error": str(exc)}, note="homepage fetch failed")
+        raise RuntimeError(f"homepage fetch failed for {homepage_url}: {exc}") from exc
+    if not home.ok:
+        raise RuntimeError(f"homepage fetch failed for {homepage_url}: {home.error or 'not ok'}")
     home.page_type = "home"  # type: ignore[attr-defined]
     pages.append(home)
     stats["pages_fetched"] += 1
@@ -380,6 +388,8 @@ def stage_enrich_company(db: Session, providers: ProviderBundle, task) -> StageR
         try:
             page = providers.fetch(url)
         except Exception:
+            continue
+        if not page.ok:
             continue
         page.page_type = page_type  # type: ignore[attr-defined]
         pages.append(page)
@@ -595,6 +605,19 @@ def stage_discover_jobs(db: Session, providers: ProviderBundle, task) -> StageRe
         stats["new"] += 1
     stats["jobs"] = len(jobs)
 
+    if jobs and careers_page is not None and careers_page.ok:
+        seen_urls = {j.url[:1024] for j in jobs if j.url}
+        for row in db.scalars(select(JobOpening).where(JobOpening.company_id == company.id)).all():
+            if row.url not in seen_urls and row.is_active:
+                row.is_active = False
+        stats["deactivated"] = sum(
+            1
+            for row in db.scalars(
+                select(JobOpening).where(JobOpening.company_id == company.id)
+            ).all()
+            if not row.is_active
+        )
+
     if jobs:
         signal_url = careers_page.final_url if careers_page else None
         existing_signal = db.scalar(
@@ -726,6 +749,16 @@ def stage_discover_people(db: Session, providers: ProviderBundle, task) -> Stage
         key = normalize_name(candidate.full_name)
         if not key or key in seen_keys:
             continue
+        if person_suppression_reason(
+            db,
+            full_name=candidate.full_name,
+            company=company,
+            emails=[candidate.email] if candidate.email else None,
+        ):
+            stats["suppressed_skipped"] = stats.get("suppressed_skipped", 0) + 1
+            continue
+        if candidate.email and is_role_email(candidate.email):
+            candidate.email = None
         seen_keys.add(key)
 
         person, created = find_or_create_person(
@@ -751,11 +784,11 @@ def stage_discover_people(db: Session, providers: ProviderBundle, task) -> Stage
         if candidate.email:
             boosted = min(0.95, boosted + 0.05)
 
-        if person.current_title is None or boosted > person.confidence:
-            person.current_title = candidate.title or person.current_title
+        if candidate.title and (person.current_title is None or boosted >= person.confidence):
+            person.current_title = candidate.title
             person.title_normalized = normalize_name(candidate.title)
-        person.department = match.department.value
-        person.seniority = match.seniority.value
+            person.department = match.department.value
+            person.seniority = match.seniority.value
         person.confidence = max(person.confidence, boosted)
         person.freshness_expires_at = utcnow() + timedelta(days=providers.settings.freshness_days)
         person.headline = (candidate.snippet or person.headline or "")[:500] or None
@@ -845,10 +878,16 @@ def _upsert_contact(
     provider: str,
     confidence: float,
     is_public: bool,
-) -> ContactMethod:
+) -> ContactMethod | None:
     normalized = normalize_email(email)
     if not normalized:
         raise ValueError(f"invalid email {email}")
+    if person.suppressed:
+        return None
+    company = db.get(Company, person.current_company_id) if person.current_company_id else None
+    if email_suppressed(db, normalized, company=company):
+        reconcile_person_suppression(db, person)
+        return None
     existing = db.scalar(
         select(ContactMethod).where(
             ContactMethod.person_id == person.id,
@@ -923,6 +962,9 @@ def stage_enrich_contacts(db: Session, providers: ProviderBundle, task) -> Stage
     people = db.scalars(select(Person).where(Person.current_company_id == company.id)).all()
     for person in people:
         stats["people"] += 1
+        if person.suppressed or person_suppression_reason(db, person):
+            reconcile_person_suppression(db, person)
+            continue
         if providers.public_email:
             for candidate in providers.public_email.enrich(person, company, known_emails):
                 _upsert_contact(
@@ -967,6 +1009,29 @@ def stage_enrich_contacts(db: Session, providers: ProviderBundle, task) -> Stage
     )
 
 
+def merge_verification_classification(current: str, outcome: str, *, inferred: bool = False) -> str:
+    """Apply a verification verdict without losing provenance.
+
+    Pattern-inferred contacts never become exportable on an MX-only check: an
+    inferred address stays ``inferred`` even when the domain has valid MX (or
+    when SMTP accepts it). Only invalid/catch-all verification is recorded as a
+    stricter negative signal. Non-inferred contacts keep the old ordering rule.
+    """
+    if inferred:
+        if outcome in {
+            ContactClassification.INVALID.value,
+            ContactClassification.CATCH_ALL.value,
+        }:
+            return outcome
+        return ContactClassification.INFERRED.value
+    rank_new = CLASSIFICATION_RANK[ContactClassification(outcome)]
+    rank_old = CLASSIFICATION_RANK[ContactClassification(current)]
+    # Never downgrade published evidence to a weaker verdict unless invalid.
+    if outcome == ContactClassification.INVALID.value or rank_new > rank_old:
+        return outcome
+    return current
+
+
 def stage_verify_contacts(db: Session, providers: ProviderBundle, task) -> StageResult:
     company = db.get(Company, task.company_id)
     if not company:
@@ -979,15 +1044,20 @@ def stage_verify_contacts(db: Session, providers: ProviderBundle, task) -> Stage
         .where(Person.current_company_id == company.id, ContactMethod.type == "email")
     ).all()
     for method in methods:
-        if method.last_checked_at and (utcnow() - method.last_checked_at) < timedelta(days=30):
-            continue
+        if method.last_checked_at:
+            checked = method.last_checked_at
+            if checked.tzinfo is None:
+                checked = checked.replace(tzinfo=UTC)
+            if (utcnow() - checked) < timedelta(days=30):
+                continue
         outcome = providers.verifier.verify(method.value)
         stats["checked"] += 1
-        rank_new = CLASSIFICATION_RANK[ContactClassification(outcome.classification)]
-        rank_old = CLASSIFICATION_RANK[ContactClassification(method.classification)]
-        # Never downgrade published evidence to a weaker verdict unless invalid.
-        if outcome.classification == ContactClassification.INVALID.value or rank_new > rank_old:
-            method.classification = outcome.classification
+        method.classification = merge_verification_classification(
+            method.classification,
+            outcome.classification,
+            inferred=method.provider == "pattern_inference"
+            or method.classification == ContactClassification.INFERRED.value,
+        )
         method.last_checked_at = utcnow()
         if method.classification == ContactClassification.PROVIDER_VERIFIED.value:
             method.verified_at = utcnow()
@@ -1161,6 +1231,14 @@ def stage_score_contacts(db: Session, providers: ProviderBundle, task) -> StageR
         # Pipeline-owned review state for anyone not selected this run. Human
         # approvals are preserved; suppression is never touched.
         selected_ids = {person.id for _, person, _ in selected}
+        for contact in db.scalars(
+            select(CampaignContact).where(
+                CampaignContact.campaign_id == campaign.id,
+                CampaignContact.company_id == company.id,
+            )
+        ).all():
+            if contact.person_id not in selected_ids:
+                db.delete(contact)
         for _, person, _ in scored:
             if person.id in selected_ids or person.suppressed:
                 continue

@@ -141,13 +141,16 @@ export function RunBadge({ status }: { status: string }) {
 }
 
 export function ErrorPanel({ message }: { message: string }) {
+  const offline = message.startsWith("Cannot reach the API");
   return (
     <div className="alert" role="alert">
-      <strong>API unavailable.</strong> {message}
-      <div className="faint" style={{ marginTop: 6 }}>
-        Start the backend with <span className="mono">leadforge serve</span>, or set{" "}
-        <span className="mono">LEADFORGE_API_URL</span>.
-      </div>
+      <strong>{offline ? "API unavailable." : "Request failed."}</strong> {message}
+      {offline ? (
+        <div className="faint" style={{ marginTop: 6 }}>
+          Start the backend with <span className="mono">leadforge serve</span>, or set{" "}
+          <span className="mono">LEADFORGE_API_URL</span>.
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -51,6 +51,8 @@ export default async function SettingsPage() {
                     <dd>{settings.min_publish_confidence.toFixed(2)}</dd>
                     <dt>Contacts per company</dt>
                     <dd>{settings.default_contacts_per_company}</dd>
+                    <dt>Min relevance score</dt>
+                    <dd>{settings.min_relevance_score}</dd>
                     <dt>Retention</dt>
                     <dd>{settings.retention_days} days</dd>
                     <dt>SMTP probe</dt>

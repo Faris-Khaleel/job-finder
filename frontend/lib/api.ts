@@ -37,9 +37,11 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-export async function tryApi<T>(path: string): Promise<{ data: T | null; error: string | null }> {
+export async function tryApi<T>(
+  path: string,
+): Promise<{ data: T | null; error: string | null; status: number | null }> {
   try {
-    return { data: await api<T>(path), error: null };
+    return { data: await api<T>(path), error: null, status: 200 };
   } catch (error) {
     return {
       data: null,
@@ -47,6 +49,7 @@ export async function tryApi<T>(path: string): Promise<{ data: T | null; error: 
         error instanceof ApiError
           ? error.message
           : `Cannot reach the API at ${API_URL}. Is it running?`,
+      status: error instanceof ApiError ? error.status : null,
     };
   }
 }

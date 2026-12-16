@@ -1,174 +1,144 @@
 # POC results: ten UAE companies
 
-Run: 15 December 2026, 21:14 UTC (final run after the identity, title and
-description fixes). Raw output: `docs/poc_results.json`.
-This file is a description of that JSON; if they disagree, the JSON wins.
+Run: 16 December 2026, 10:30 UTC (after the audit fixes: provenance-preserving
+email verification, robots/redirect validation, and stricter homepage retry
+handling). Raw output: `docs/poc_results.json`. This file describes that JSON;
+if they disagree, the JSON wins.
 
 Environment: macOS ARM64, 14 logical CPUs, Python 3.12.13, PostgreSQL 16 in
 Docker, SearXNG on localhost:8888, Firecrawl Local on localhost:3002
-(`FIRECRAWL_CLOUD=off`). No paid provider was enabled or called.
+(`FIRECRAWL_CLOUD=off`). No paid provider was enabled or called. This run used a
+separate `leadforge_poc` database so it did not wipe the operator's campaign
+data.
 
 ## Headline
 
 | Metric | Value |
 | --- | --- |
 | Companies completed | **10 / 10** |
-| Failed tasks | 0 |
-| People discovered | **35** |
-| People with an email | 35 |
-| Emails classified `domain_validated` | 35 |
+| Failed tasks | **1** (Bayut homepage HTTP 401 after retries) |
+| People discovered | **31** |
+| People with an email | 31 |
+| Emails classified `inferred` | **31** |
+| Emails exportable (`domain_validated` or stronger) | **0** |
 | Mailbox-verified emails | **0** |
-| Job openings captured | 116 |
-| Wall clock | **191.8 s** (19.2 s/company) |
-| Peak RSS | **167.9 MB** |
+| Job openings captured | 101 |
+| Wall clock | **369.5 s** (37.0 s/company) |
+| Peak RSS | **181.7 MB** |
 | Paid cost | **$0.00** |
-| Provider usage rows | 302 |
+| Provider usage rows | 270 |
 
 Two numbers need reading carefully:
 
-- **Email coverage is 100% only because of pattern inference.** Every person got
-  a guessed `first.last@domain` address that passed syntax, DNS and MX checks.
-  That makes the domain valid. It says nothing about the mailbox. A smaller,
-  honest number would be "0 mailboxes confirmed".
-- **All 35 people have a target title because the stage filters on target
+- **Every person has an email only because of pattern inference.** All 31
+  addresses are guessed `first.last@domain` patterns and remain classified
+  `inferred`. MX records exist, but an MX-only check is not a mailbox check and
+  these addresses are **not exportable**. This corrects earlier POC runs that
+  upgraded inferred rows to `domain_validated`; that was an invariant bug fixed
+  in this audit.
+- **All 31 people have a target title because the stage filters on target
   titles.** It is not an accuracy measurement; it says the filter ran.
 
 ## Per company
 
-| Company | Domain | People | Emails | Jobs | Seconds | Task failures | HQ extracted | Industry extracted |
+| Company | Domain | People | Emails | Jobs | Seconds | Failed tasks | HQ extracted | Industry extracted |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
-| Tabby | tabby.ai | 7 | 7 | 41 | 17.4 | 0 | Dubai | Fintech |
-| Tamara | tamara.co | 0 | 0 | 39 | 14.7 | 0 | Dubai | Fintech |
-| NymCard | nymcard.com | 3 | 3 | 4 | 27.5 | 0 | Ajman | Fintech |
-| Wio | wio.io | 5 | 5 | 0 | 15.5 | 0 | Abu Dhabi | Banking |
-| Careem | careem.com | 11 | 11 | 7 | 19.3 | 0 | Dubai | Fintech |
-| Talabat | talabat.com | 5 | 5 | 8 | 16.9 | 0 | Dubai | Logistics |
-| Property Finder | propertyfinder.ae | 0 | 0 | 0 | 17.7 | 0 | Dubai | Fintech |
-| Bayut | bayut.com | 1 | 1 | 0 | 28.3 | 0 | — (not found) | — (not found) |
-| Astra Tech | astratech.ae | 2 | 2 | 17 | 17.3 | 0 | Dubai | Fintech |
-| Justlife | justlife.com | 1 | 1 | 0 | 17.2 | 0 | Dubai | Insurtech |
+| Tabby | tabby.ai | 7 | 7 | 41 | 27.9 | 0 | Dubai | Fintech |
+| Tamara | tamara.co | 0 | 0 | 40 | 27.2 | 0 | Dubai | Fintech |
+| NymCard | nymcard.com | 1 | 1 | 4 | 26.8 | 0 | — (country GB — wrong) | Fintech |
+| Wio | wio.io | 5 | 5 | 0 | 21.4 | 0 | Abu Dhabi | Banking |
+| Careem | careem.com | 11 | 11 | 7 | 34.4 | 0 | Dubai | Fintech |
+| Talabat | talabat.com | 4 | 4 | 8 | 38.6 | 0 | Dubai | Logistics |
+| Property Finder | propertyfinder.ae | 0 | 0 | 0 | 41.2 | 0 | Dubai | Fintech |
+| Bayut | bayut.com | 0 | 0 | 0 | 72.6 | 1 | — | — |
+| Astra Tech | astratech.ae | 2 | 2 | 1 | 47.7 | 0 | — | Fintech |
+| Justlife | justlife.com | 1 | 1 | 0 | 31.7 | 0 | — | — |
 
-Company evidence rows per company ranged from 3 to 13. Every company had a
-careers URL after enrichment; Astra Tech's resolved to its job listing page
-(`careers.astratech.ae/jobs/show_more`), giving 17 postings from the generic
-careers-page parser.
+Company evidence rows per company ranged from 0 (Bayut, whose homepage fetch
+failed) to 13. Every company except Bayut had at least one successfully fetched
+page; Bayut's homepage returned HTTP 401 (bot protection), the task retried and
+was recorded as failed instead of being marked successfully enriched.
+
+Descriptions improved after the enrichment fix: 9 of 10 companies have a usable
+prose description (e.g. Tabby, Tamara, Careem, Property Finder, Wio, Talabat,
+Justlife); Bayut has none because its homepage failed. HQ extraction remains
+imperfect: NymCard was assigned country GB and no city, and Astra Tech/Justlife
+have no HQ city.
 
 ## What worked
 
-- **Every company completed.** Ten runs, six tasks each, zero failed tasks. The
-  queue, retries and stage hand-offs held up.
-- **Job discovery is the strongest signal.** 116 openings, including 41 at Tabby,
-  39 at Tamara and 17 at Astra Tech, from ATS feeds and careers pages. These are
-  facts, not inferences.
-- **People discovery finds engineers and QA staff where LinkedIn snippets are
-  indexed.** Careem (11), Tabby (7), Wio (5), Talabat (5), NymCard (3),
-  Astra Tech (2), Bayut (1) and Justlife (1) are useful starting points for a
-  human reviewer.
-- **Company enrichment is cheap and reliable.** Domain, industry, careers URL
-  and LinkedIn URL were found for all ten. HQ extraction is now right for most
-  companies (see the remaining errors below).
-- **Cost is genuinely zero.** No API keys, no paid calls, 302 provider-usage
+- **Nine companies enriched and all ten runs completed.** One task failed
+  honestly (Bayut HTTP 401) instead of being reported as successful.
+- **Job discovery is the strongest signal.** 101 openings, including 41 at Tabby,
+  40 at Tamara and 4 at NymCard, from ATS feeds and careers pages.
+- **People discovery finds QA and engineering profiles where search snippets are
+  indexed.** Careem (11), Tabby (7), Wio (5), Talabat (4), Astra Tech (2),
+  NymCard (1) and Justlife (1) are starting points for a human reviewer.
+- **Descriptions now read like company descriptions instead of raw markdown or
+  nav/footer copy.**
+- **Cost is genuinely zero.** No API keys, no paid calls, 270 provider-usage
   rows all at $0.
 
 ## What did not work
 
 ### 1. Search-based company discovery has zero recall
 
-14 queries produced 28 candidates in 43.5 s and found **none** of the ten seed
-domains (`seed_recall: 0.0`). The candidate list is mostly job boards and
-directories. Discovery latency also varied widely between runs (10–44 s) with
-the upstream SearXNG engines.
+14 queries produced 25 candidates in 27.3 s and found **none** of the ten seed
+domains (`seed_recall: 0.0`). Discovery remains unusable as the only company
+source; curated/attached companies carry the run.
 
-Search engines answer "UAE fintech companies" with listicles, not company home
-pages. This provider is not a usable discovery mechanism on its own. The ten
-companies in this run were seeded by name, which is why the rest of the POC
-could proceed. Campaign runs now also enqueue companies already attached to
-the campaign, so a warm campaign is not blocked by this; a cold campaign still
-needs directory/job-board providers as first-class sources.
+### 2. Three companies produced no people, and yield is volatile
 
-### 2. Two companies produced no people, and yield is volatile
-
-Tamara and Property Finder returned zero contacts. Justlife returned zero in
-the two earlier runs and one in the final run; Careem moved between 10 and 12
-across runs. Search-engine result sets vary between runs, so single-run counts
-should not be treated as stable.
-
-Tamara's name is a common first name, so profile queries surface people called
-Tamara rather than people who work there; those are correctly rejected.
-Property Finder and Justlife profiles that did surface were mostly account,
-operations, marketing or quality-officer roles, or were explicitly located
-outside the UAE. An empty result is recorded as empty, not filled with guesses.
-
-The facilities manager at Talabat ("Engineering And Maintenance Manager") and
-the Gothenburg profile at Astra Tech are no longer attached: the first is now
-classified `other`, the second is rejected by its explicit foreign location
-label. Losing low-relevance or namesake contacts is the correct outcome.
+Tamara and Property Finder returned zero contacts again. Bayut returned zero
+because its homepage fetch failed (HTTP 401), so no search/people stage ran for
+it. Counts also vary run to run (an earlier audit run produced 35 contacts, this
+one 31; NymCard dropped from 3 to 1 and Talabat from 5 to 4) because upstream
+search result sets change. An empty result is recorded as empty.
 
 ### 3. Company identity still relies partly on name matching
 
-Astra Tech is the UAE fintech **and** a Swedish medical-device company. The
-Swedish profile ("Head of Quality Assurance Urology", location "Greater
-Gothenburg") was rejected because its snippet carried an explicit non-UAE
-location label. A profile that literally names "Astra Tech" but has no location
-label would still pass. Name equality is not identity equality; positive
-legal-name/domain evidence is tracked in `TASKS.md`.
+Astra Tech still has 2 contacts; the Swedish namesake with an explicit
+"Greater Gothenburg" location label is rejected, but a same-name company without
+a location label would still pass. Positive legal-name/domain evidence remains
+the fix.
 
 ### 4. Extracted facts are still imperfect
 
-- NymCard's HQ came out as **Ajman** (uncertain; the page text mentions it) and
-  Bayut's HQ is **missing**: none of the fetched pages yielded a UAE city.
+- NymCard's HQ country came out as **GB** with no city; Astra Tech and Justlife
+  have no HQ city. Bayut has no HQ/industry because its homepage failed.
 - Industry classifications remain weak: Property Finder is **Fintech**, Bayut is
-  **Artificial Intelligence**, Justlife is **Insurtech**, Careem is **Fintech**,
-  Talabat is **Logistics**.
-- **Descriptions: 9 of 10 companies have some text, but quality is mixed.**
-  Several are short marketing taglines or page headings rather than a factual
-  description (e.g. Tamara "Choose the way you pay…", Tabby "Money wasn’t
-  built for us…", Talabat flowers copy, Justlife "There are so many reasons to
-  love Justlife!"). Bayut has none. Junk markdown badges, image links and
-  nav/footer copy are now rejected, but the remaining taglines are not useful
-  company descriptions yet (tracked in `TASKS.md`).
-
-These are extraction-quality limits from meta tags and page text, not provider
-failures. They are stored with evidence and confidence so a reviewer can see
-the source. The scoring model uses geography, so a wrong HQ city can depress a
-real contact's score.
+  **Artificial Intelligence**, Justlife was previously Insurtech, Careem is
+  **Fintech**, Talabat is **Logistics** (see JSON for current values).
 
 ### 5. Employment "precision" is circular
 
-`employment_precision_proxy` is 1.0 for every company with contacts. It is
-computed with the same company-name check that decided to ingest the profile, so
-it cannot fail. It is a count of "affiliation string present", not independent
-verification. Do not quote it as accuracy.
-
-Real verification would need an independent source (the company's own team page,
-a press release, a conference bio) or a human confirming the profile.
+`employment_precision_proxy` is 1.0 for every company with contacts. It uses the
+same company-name check that decided to ingest the profile, so it cannot fail.
+Do not quote it as accuracy.
 
 ### 6. No mailbox verification
 
-Port 25 is blocked from this network, so SMTP RCPT probes could not run. All 35
-addresses are `domain_validated`. Zero are `provider_verified`. A paid verifier
-or a host with port 25 would change that; the interface exists and is disabled.
+Port 25 is blocked from this network, so SMTP RCPT probes could not run. All 31
+addresses are **inferred** and internal-only; zero are verified or exportable.
+A paid verifier or a host with port 25 would be needed to change that.
 
 ## Cost per contact
 
-$0.00 of paid spend divided by 35 contacts is $0.00 per contact. That number is
-true and misleading: the addresses are inferred and domain-validated, not
-mailbox-verified, and the labour is a laptop running for about 3 minutes. The
-useful cost statement is: **no marginal API cost, 19 seconds of local compute per
-company, 168 MB peak memory.**
+$0.00 of paid spend divided by 31 contacts is $0.00 per contact. That hides that
+the addresses are inferred and not exportable. The useful statement is: **no
+marginal API cost, ~37 seconds of local compute per company, 182 MB peak memory.**
 
 ## Comparison with earlier runs
 
-| Run | Contacts | Notes |
-| --- | ---: | --- |
-| 15 Dec, before title fix | 47 | Included business-development and account-management roles |
-| 15 Dec, after title fix | 40 | Target-title filter tightened; 209.6 s |
-| 15 Dec, after location/title/description fixes | 33 | Facilities and foreign-located namesake removed |
-| 15 Dec, final after review fixes | 35 | Search-result variability; Justlife yielded 1 |
+| Run | Contacts | Emails | Notes |
+| --- | ---: | ---: | --- |
+| 15 Dec, before title fix | 47 | 47 | Included business-development/account roles |
+| 15 Dec, after title fix | 40 | 40 `domain_validated` | MX-only wrongly upgraded inferred rows |
+| 15 Dec, after location/title/description fixes | 35 | 35 `domain_validated` | Same provenance bug |
+| 16 Dec, after audit fixes | **31** | **31 `inferred`, 0 exportable** | Bayut HTTP 401 task failed; stricter fetch + provenance policy |
 
-The runs are not directly comparable one-to-one: search snippets vary between
-runs, and later runs apply stricter title-department and explicit-location
-filters. The final run is the honest one for the current code.
+The runs are not directly comparable: search snippets vary and later runs apply
+stricter policies. The 16 Dec run is the honest one for the current code.
 
 ## Conclusions for the build
 
@@ -178,13 +148,11 @@ filters. The final run is the honest one for the current code.
    ATS boards and directories must carry discovery.
 3. **Treat people discovery as candidate generation, not truth.** The review
    workflow is not optional; yield is volatile run to run.
-4. **Keep improving company identity.** Location labels catch the clearest
-   namesakes; positive corporate identity evidence is the next step.
-5. **Report email coverage as classifications, never as a single percentage.**
-   "100% coverage" hides that every address is inferred.
-6. **Runtime is acceptable for interactive use.** ~19 s per company means a
-   50-company campaign is roughly 16 minutes single-threaded, and the queue can
-   run companies in parallel.
+4. **Report email coverage as classifications, never as a single percentage.**
+   A 100% pattern-inference coverage is zero verified mailboxes and zero
+   exportable contacts.
+5. **Failed fetches must fail, not look enriched.** Bayut's HTTP 401 now shows
+   up as one failed task instead of a silently "completed" enrichment.
 
 ## Reproduction
 
@@ -199,5 +167,6 @@ FIRECRAWL_LOCAL_ENABLED=true \
 .venv/bin/python -m scripts.poc --reset
 ```
 
-The run resets the database, seeds the ten companies, executes the pipeline for
-each, and rewrites `docs/poc_results.json`.
+The run resets the target database, seeds the ten companies, executes the
+pipeline for each, and rewrites `docs/poc_results.json`. Use a separate database
+if you do not want to wipe operator data.

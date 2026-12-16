@@ -7,7 +7,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -47,7 +47,13 @@ def enqueue_task(
         max_attempts=get_settings().task_max_attempts,
         available_at=utcnow(),
     )
-    db.add(task)
+    try:
+        with db.begin_nested():
+            db.add(task)
+            db.flush()
+    except IntegrityError:
+        # Another worker inserted the same idempotency key first.
+        return db.scalar(select(DiscoveryTask).where(DiscoveryTask.idempotency_key == key))
     return task
 
 
@@ -97,7 +103,7 @@ def create_run(
     return run
 
 
-def claim_task(db: Session, worker_id: str) -> DiscoveryTask | None:
+def claim_task(db: Session, worker_id: str, *, run_id=None) -> DiscoveryTask | None:
     """Claim one pending task. Uses SKIP LOCKED on PostgreSQL."""
     now = utcnow()
     stmt = (
@@ -106,6 +112,8 @@ def claim_task(db: Session, worker_id: str) -> DiscoveryTask | None:
         .order_by(DiscoveryTask.created_at)
         .limit(1)
     )
+    if run_id is not None:
+        stmt = stmt.where(DiscoveryTask.run_id == run_id)
     task = None
     try:
         task = db.scalar(stmt.with_for_update(skip_locked=True))
@@ -130,14 +138,19 @@ def reclaim_stale_tasks(db: Session, older_than_minutes: int = 15) -> int:
             DiscoveryTask.status == "running", DiscoveryTask.locked_at < cutoff
         )
     ).all()
+    failed_runs: set = set()
     for task in tasks:
         task.status = "pending"
         task.locked_at = None
         task.locked_by = None
         if task.attempts >= task.max_attempts:
             task.status = "failed"
+            task.finished_at = utcnow()
             task.error = (task.error or "") + " | reclaimed after timeout"
+            failed_runs.add(task.run_id)
     db.commit()
+    for run_id in failed_runs:
+        check_run_completion(db, run_id)
     return len(tasks)
 
 
@@ -180,6 +193,16 @@ def _execute_task(
     logger.info("task started", extra={"extra_fields": {"company_id": str(task.company_id or "")}})
     try:
         result = handler(db, providers, task)
+        # A cancel may arrive while a long stage is running. Discard its work
+        # and do not enqueue follow-ups once cancellation is requested.
+        db.refresh(run)
+        if run.cancel_requested:
+            db.rollback()
+            task = db.get(DiscoveryTask, task.id)
+            task.status = "skipped"
+            task.finished_at = utcnow()
+            db.commit()
+            return None
         for follow in result.next_tasks:
             enqueue_task(
                 db,
@@ -305,7 +328,7 @@ def execute_run_sync(db: Session, run_id, max_tasks: int = 500) -> DiscoveryRun:
     processed = 0
     waited = 0.0
     while processed < max_tasks:
-        task = claim_task(db, worker_id=f"sync-{uuid.uuid4().hex[:6]}")
+        task = claim_task(db, worker_id=f"sync-{uuid.uuid4().hex[:6]}", run_id=run_id)
         if task is None:
             # A failed task waits for its backoff before retrying; in a sync
             # drain we honour that wait (bounded) instead of exiting early.

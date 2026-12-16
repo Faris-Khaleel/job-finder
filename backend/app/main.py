@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api import metrics
-from app.api.deps import get_db
+from app.api.deps import get_db, require_api_key
 from app.api.ratelimit import RateLimiter, caller_key
 from app.api.routes import router
 from app.config import get_settings
@@ -77,7 +77,7 @@ async def api_rate_limit_and_metrics(request: Request, call_next):
 
 
 @app.get("/metrics", include_in_schema=False)
-def metrics_endpoint(db=Depends(get_db)) -> Response:
+def metrics_endpoint(db=Depends(get_db), _: None = Depends(require_api_key)) -> Response:
     """Prometheus scrape endpoint (operational counters and gauges, no PII)."""
     return Response(
         content=metrics.render(db),

@@ -27,7 +27,7 @@ export default async function CampaignDetailPage({
   ]);
 
   if (!campaignResult.data) {
-    if (campaignResult.error?.includes("404")) notFound();
+    if (campaignResult.status === 404) notFound();
     return (
       <>
         <PageHeader eyebrow="Campaign" title="Campaign" />

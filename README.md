@@ -191,7 +191,7 @@ docker-compose.yml
 ```bash
 cd backend
 .venv/bin/ruff check app tests scripts
-.venv/bin/python -m pytest -q              # 100 unit/API tests, in-memory SQLite
+.venv/bin/python -m pytest -q              # 114 unit/API tests, in-memory SQLite
 
 cd ../frontend
 npx tsc --noEmit && npm run build
@@ -224,7 +224,7 @@ export flow.
 - Public sources only. No login-walled pages, no CAPTCHA solving, no
   authentication bypass.
 - `robots.txt` is honoured when `RESPECT_ROBOTS_TXT=true`, and rate limits are
-  per-host.
+  per-provider instance; robots.txt is enforced for all scrapers.
 - Scraped text is treated as untrusted input: it is parsed, never executed, and
   never used to build SQL.
 - Suppression is permanent for the record and checked at export.

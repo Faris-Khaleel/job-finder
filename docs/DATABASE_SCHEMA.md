@@ -2,7 +2,7 @@
 
 PostgreSQL 16 in production, SQLite in unit tests. All primary keys are UUIDs
 (`CHAR(32)` in SQLite, native `uuid` in PostgreSQL). Every mutable table has
-`created_at` and `updated_at` from `TimestampMixin`.
+`created_at` and `updated_at` from `TimestampMixin` (append-only audit tables such as `evidence`, `provider_usage`, `contact_verifications` and `suppression_list` carry only their own event timestamp).
 
 21 tables, grouped by purpose:
 
@@ -167,7 +167,7 @@ Unique on `(company_id, url)`.
 
 ### `hiring_signals`
 
-`id`, `company_id`, `kind` (`open_roles`, `funding`, `expansion`), `title`,
+`id`, `company_id`, `kind` (e.g. `job_postings`; `open_roles`, `funding`, `expansion`), `title`,
 `detail`, `url`, `strength` 0–1, `observed_at`.
 Unique on `(company_id, kind, url)`.
 
@@ -232,7 +232,7 @@ The queue.
 | stage | indexed; one of the seven task types |
 | task_type | |
 | payload | json |
-| idempotency_key | indexed; **unique in practice** (`enqueue_task` checks it) |
+| idempotency_key | unique index; `enqueue_task` handles the insert race |
 | status | indexed; `pending`, `running`, `completed`, `failed`, `skipped` |
 | attempts / max_attempts | |
 | available_at | backoff gate |

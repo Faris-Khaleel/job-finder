@@ -24,6 +24,11 @@ from pathlib import Path
 
 from sqlalchemy import delete, func, select
 
+# Must be set before app.config/app.db are imported (get_settings is cached).
+os.environ.setdefault("FIRECRAWL_LOCAL_ENABLED", "true")
+os.environ.setdefault("SMTP_PROBE_TIMEOUT_SECONDS", "5")
+
+from app.config import get_settings
 from app.db import SessionLocal
 from app.enums import CLASSIFICATION_RANK, ContactClassification
 from app.models import (
@@ -54,7 +59,7 @@ from app.services.normalize import normalize_domain
 from app.services.titles import matches_target_title
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT_DIR = ROOT.parent / "docs"
+OUT_DIR = Path(os.environ["POC_OUT_DIR"]) if os.environ.get("POC_OUT_DIR") else ROOT.parent / "docs"
 
 SEEDS = [
     {"name": "Tabby", "domain": "tabby.ai"},
@@ -227,8 +232,6 @@ def main() -> None:
     parser.add_argument("--skip-discovery", action="store_true")
     parser.add_argument("--companies", default="", help="comma separated subset by name")
     args = parser.parse_args()
-    os.environ.setdefault("FIRECRAWL_LOCAL_ENABLED", "true")
-    os.environ.setdefault("SMTP_PROBE_TIMEOUT_SECONDS", "5")
 
     started_at = datetime.now(UTC)
     db = SessionLocal()
@@ -261,7 +264,11 @@ def main() -> None:
             "python": platform.python_version(),
             "platform": platform.platform(),
             "cpu_count": os.cpu_count(),
-            "scraping_provider": os.environ.get("SCRAPING_PROVIDER", "firecrawl_local"),
+            "scraping_provider": (
+                "firecrawl_local"
+                if get_settings().firecrawl_local_enabled
+                else get_settings().scraping_provider
+            ),
             "paid_providers_used": [],
             "peak_rss_mb_at_start": rss_mb(),
         },

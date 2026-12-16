@@ -138,6 +138,8 @@ class PersonOut(ORMModel):
     outreach_status: str
     suppressed: bool
     headline: str | None = None
+    notes: str | None = None
+    approved_at: datetime | None = None
     discovered_at: datetime
     best_contact_classification: str | None = None
     email: str | None = None

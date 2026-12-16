@@ -28,10 +28,12 @@ Tests cover localhost, `127.0.0.1`, `::1`, RFC1918, `169.254.169.254`,
 `metadata.google.internal`, `file://` and `0.0.0.0`.
 
 **Limits:** a pre-flight DNS check does not stop DNS rebinding by an attacker
-who controls authoritative DNS, and redirects are followed by the HTTP client.
-Deployments that accept URLs from untrusted users should egress through a
-filtering proxy or a network policy that blocks private ranges. This is noted,
-not silently assumed.
+who controls authoritative DNS. The native scraper follows redirects manually
+and re-validates every hop; Playwright aborts non-public subrequests and checks
+its final URL. Firecrawl Local / Crawl4AI sidecars may follow redirects inside
+the sidecar: the final URL is validated, but a deployment that accepts hostile
+URLs should add a network policy blocking private ranges for those sidecars.
+A filtering egress proxy or network policy is still recommended.
 
 ### Scraped content is untrusted
 
@@ -67,11 +69,12 @@ the environment and restarting.
 
 ### Unauthorized API access
 
-**Controls:** when `ADMIN_API_KEY` is set, every route except `/api/health`
-requires `X-API-Key` or `Authorization: Bearer`. Comparison is a plain string
-comparison; this is adequate for a single-tenant self-hosted tool but is not
-constant-time. Do not expose the API directly to the internet without a reverse
-proxy, TLS and a stronger auth layer.
+**Controls:** when `ADMIN_API_KEY` is set, every `/api/*` route except
+`/api/health` (and `/metrics`) requires `X-API-Key` or `Authorization: Bearer`;
+comparison uses `hmac.compare_digest`. `/`, `/healthz`, `/docs` and
+`/openapi.json` remain public, so do not expose the API directly to the internet
+without a reverse proxy, TLS and a stronger auth layer. Compose binds published
+ports to `127.0.0.1` by default (`BIND_ADDRESS` overrides it).
 
 **Inbound rate limiting:** `/api/*` (except `GET /api/health`) is limited per
 caller by an in-process sliding window (`API_RATE_LIMIT_PER_MINUTE`, default
@@ -89,14 +92,22 @@ replicas. The dashboard and API are operator tools, not a multi-tenant service.
 
 - Only public pages and public search snippets are read. No login-walled pages,
   no CAPTCHA solving, no authentication bypass.
-- `robots.txt` is honoured when `RESPECT_ROBOTS_TXT=true`; per-host rate limits
-  apply.
+- `robots.txt` is honoured when `RESPECT_ROBOTS_TXT=true` for every scraper
+  path; robots and redirect hops are validated (native scraper follows redirects
+  manually, Playwright aborts non-public requests, sidecar providers validate the
+  final URL). Pacing is per provider instance, not a strict cross-worker per-host
+  budget.
 - Every field has evidence with a source URL and confidence.
 - Email classification is ordered and never upgraded without a real check.
   MX alone is `domain_validated`, never "verified".
-- Pattern-inferred addresses are internal and excluded from export.
+- Pattern-inferred addresses stay `inferred` after MX-only verification and are
+  excluded from export at read time (even if a legacy row carries a stronger
+  label). Only `publicly_published`, `provider_verified` or `domain_validated`
+  contacts from non-inferred provenance are exportable.
 - Catch-all matches are excluded from export.
-- Suppression is checked at export, not only at insert.
+- Suppression (`email`, `domain`, `person`, `company`) is checked at export read
+  time, during review/outreach eligibility and during discovery/contact upsert,
+  so rediscovery or retention cannot resurrect a suppressed contact.
 
 ### Accidental spend
 
@@ -143,8 +154,8 @@ advisories.
 
 `GET /metrics` exposes counts only (companies, people, approved people, task
 states, provider request/cost totals, HTTP request counts) and contains no
-names, emails, titles or URLs. It is unauthenticated like `/api/health`; if the
-API port is exposed, restrict both at the reverse proxy. Structured JSON logs
+names, emails, titles or URLs. It requires the API key when `ADMIN_API_KEY` is configured; without a key it is
+open like the rest of the local API, so restrict the port at the reverse proxy. Structured JSON logs
 include run/task/stage ids so incidents can be traced without logging payloads.
 
 ### Deployment
@@ -156,6 +167,16 @@ include run/task/stage ids so incidents can be traced without logging payloads.
   the web image; the API image runs as root by default and should be changed
   for production.
 - Back up the database; the evidence trail is the product.
+
+### Job hunt report data
+
+`backend/app/data/firecrawl_job_hunt.json` (served by `GET /api/job-hunt`) contains
+operator-specific job-search data: your CV summary, third-party names/LinkedIn
+URLs, a few unverified email leads and email drafts. It is file-based, not covered
+by the database retention/suppression jobs, and is copied into the Docker image.
+Remove or move it to a private volume before sharing an image or deploying
+multi-user; the endpoint is API-key protected when a key is configured. Drafts are
+never sent by the system.
 
 ## Legal and ethical boundaries
 

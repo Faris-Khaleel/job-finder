@@ -50,7 +50,7 @@ class Settings(BaseSettings):
     playwright_timeout_ms: int = 25_000
 
     # --- email enrichment / verification ----------------------------------
-    smtp_probe_enabled: bool = True
+    smtp_probe_enabled: bool = False
     smtp_probe_timeout_seconds: float = 8.0
     smtp_probe_from_domain: str = "example.com"
     smtp_probe_max_per_run: int = 40

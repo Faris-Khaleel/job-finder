@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -102,10 +103,10 @@ def _seed(db_path: str) -> None:
                 type="email",
                 value="sara@e2e.example",
                 normalized_value="sara@e2e.example",
-                classification="domain_validated",
-                is_public=False,
-                confidence=0.4,
-                provider="pattern_inference",
+                classification="publicly_published",
+                is_public=True,
+                confidence=0.8,
+                provider="public_site",
             )
         )
         # A second, unapproved person must not show up in the export.
@@ -129,9 +130,10 @@ def _seed(db_path: str) -> None:
                 type="email",
                 value="una@e2e.example",
                 normalized_value="una@e2e.example",
-                classification="domain_validated",
-                confidence=0.4,
-                provider="pattern_inference",
+                classification="publicly_published",
+                is_public=True,
+                confidence=0.8,
+                provider="public_site",
             )
         )
         db.commit()
@@ -148,10 +150,11 @@ def main() -> int:
         web_port = _free_port()
         api_url = f"http://127.0.0.1:{api_port}"
         web_url = f"http://127.0.0.1:{web_port}"
+        e2e_key = "leadforge-e2e-key"
         env = {
             **os.environ,
             "DATABASE_URL": f"sqlite+pysqlite:///{db_path}",
-            "ADMIN_API_KEY": "",
+            "ADMIN_API_KEY": e2e_key,
             "LEADFORGE_API_URL": api_url,
             "PYTHONUNBUFFERED": "1",
         }
@@ -181,6 +184,12 @@ def main() -> int:
         )
         try:
             _wait(f"{api_url}/api/health")
+            # Unauthenticated API access must be refused when a key is set.
+            try:
+                urllib.request.urlopen(f"{api_url}/api/overview", timeout=3)  # noqa: S310
+                raise AssertionError("API allowed a request without the admin key")
+            except urllib.error.HTTPError as exc:
+                assert exc.code == 401
             _wait(web_url)
             with sync_playwright() as pw:
                 browser = pw.chromium.launch()
@@ -208,7 +217,7 @@ def main() -> int:
                 assert "Una Approved" not in people, "unapproved person leaked into export"
                 sara = next(row for row in rows if row["person"] == "Sara Amjad")
                 assert sara["email"] == "sara@e2e.example"
-                assert sara["email_classification"] == "domain_validated"
+                assert sara["email_classification"] == "publicly_published"
                 assert not errors, f"console errors: {errors}"
                 browser.close()
             print(f"e2e ok: approved Sara Amjad, exported {len(rows)} CSV row(s)")

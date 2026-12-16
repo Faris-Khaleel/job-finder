@@ -42,6 +42,7 @@ from app.services.normalize import (
     normalize_email,
     strip_diacritics,
 )
+from app.services.safety import UnsafeUrl, ensure_public_url
 
 DISPOSABLE_DOMAINS = {
     "mailinator.com",
@@ -296,7 +297,18 @@ class LocalEmailVerifier(ContactVerificationProvider):
                 ((r.preference, str(r.exchange).rstrip(".")) for r in answers),
                 key=lambda x: x[0],
             )
-            return [host for _, host in records if host]
+            hosts: list[str] = []
+            for _, host in records:
+                if not host:
+                    continue
+                # MX targets are attacker-influenced (public DNS). Never open
+                # an SMTP connection to a loopback/private/link-local host.
+                try:
+                    ensure_public_url(f"http://{host}")
+                except UnsafeUrl:
+                    continue
+                hosts.append(host)
+            return hosts
         except Exception:
             return []
 
@@ -398,12 +410,14 @@ class LocalEmailVerifier(ContactVerificationProvider):
             )
 
         # 4. SMTP probe
-        if not self.smtp_enabled or not state.smtp_usable:
+        with self._lock:
+            budget_left = self._probes < self.max_probes
+        if not self.smtp_enabled or not state.smtp_usable or not budget_left:
             checks.append(
                 {
                     "check": "smtp",
                     "result": "unavailable",
-                    "detail": "port 25 blocked or probing disabled",
+                    "detail": "port 25 blocked, probing disabled or probe budget reached",
                 }
             )
             return VerificationOutcome(
@@ -413,6 +427,8 @@ class LocalEmailVerifier(ContactVerificationProvider):
                 detail="MX valid; mailbox not proven",
             )
 
+        with self._lock:
+            self._probes += 1
         code, message = self._smtp_rcpt(state.mx_hosts[0], email)
         checks.append({"check": "smtp", "result": str(code), "detail": message})
         if code in (250, 251):
@@ -440,21 +456,24 @@ class HunterVerifier(ContactVerificationProvider):
     name = "hunter"
     paid = True
 
-    def __init__(self, api_key: str = "", **kwargs):
+    def __init__(self, api_key: str = "", enabled: bool = False, **kwargs):
         super().__init__(**kwargs)
         self.api_key = api_key
+        self.enabled_flag = enabled
 
     def enabled(self) -> bool:
-        return bool(self.api_key)
+        return bool(self.api_key and self.enabled_flag)
 
     def health_check(self) -> ProviderHealth:
         return ProviderHealth(
-            self.name, bool(self.api_key), "configured" if self.api_key else "no api key"
+            self.name,
+            self.enabled(),
+            "configured" if self.enabled() else "disabled (needs key and HUNTER_ENABLED=true)",
         )
 
     def verify(self, email: str) -> VerificationOutcome:
-        if not self.api_key:
-            raise ProviderUnavailable("Hunter API key not configured")
+        if not self.enabled():
+            raise ProviderUnavailable("Hunter disabled (needs key and HUNTER_ENABLED=true)")
         import httpx
 
         self.limiter.acquire()

@@ -46,10 +46,10 @@ function Meter({ label, value, max }: { label: string; value: number; max: numbe
 
 export default async function PersonDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { data: person, error } = await tryApi<PersonDetail>(`/api/people/${id}`);
+  const { data: person, error, status } = await tryApi<PersonDetail>(`/api/people/${id}`);
 
   if (!person) {
-    if (error?.includes("404")) notFound();
+    if (status === 404) notFound();
     return (
       <>
         <PageHeader eyebrow="Person" title="Person" />

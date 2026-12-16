@@ -76,7 +76,9 @@ def render(db: Session) -> str:
     )
     approved = db.scalar(
         select(func.count(Person.id)).where(
-            Person.review_status == "approved", Person.outreach_status == "approved"
+            Person.review_status == "approved",
+            Person.outreach_status == "approved",
+            Person.suppressed.is_(False),
         )
     )
     metric(

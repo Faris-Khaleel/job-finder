@@ -29,7 +29,7 @@ export default async function CompanyDetailPage({
   ]);
 
   if (!companyResult.data) {
-    if (companyResult.error?.includes("404")) notFound();
+    if (companyResult.status === 404) notFound();
     return (
       <>
         <PageHeader eyebrow="Company" title="Company" />

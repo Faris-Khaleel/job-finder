@@ -24,7 +24,7 @@ test or the POC.
 - [x] SearXNG search provider with engine override.
 - [x] Native scraper (httpx + trafilatura), Firecrawl Local, Crawl4AI,
       Playwright adapters.
-- [x] Robots.txt cache and per-host rate limiting.
+- [x] Robots.txt cache and per-provider-instance pacing (not a strict cross-worker per-host limiter).
 - [x] SSRF guard on every scrape path (loopback/private/metadata blocked).
 - [x] Company site enrichment: domain, industry, HQ, careers, LinkedIn,
       locations, evidence.
@@ -69,7 +69,7 @@ test or the POC.
       queue idempotency, export gate, API smoke, SSRF, description cleaning,
       score-breakdown decoding, location parsing, title cleanup, retention,
       scheduler, rate limiting, metrics/logging, campaign attached-company
-      enqueueing, curated-campaign discovery, job-hunt report. **100 passing.**
+      enqueueing, curated-campaign discovery, job-hunt report. **114 passing.**
 - [x] Ten-company POC with metrics; raw JSON committed.
 - [x] Dockerfiles, Compose (postgres, searxng, api, worker, web), `.env.example`,
       `.gitignore`.
@@ -112,6 +112,53 @@ test or the POC.
       not pull in job-board/listicle domains.
 - [x] Campaign `_get_campaign` converts payload string ids to UUIDs safely
       (previously failed on SQLite and relied on driver leniency on Postgres).
+
+### Audit remediation (16 Dec 2026)
+
+- [x] Inferred contacts can no longer be upgraded to `domain_validated` by an
+      MX-only check; export excludes pattern-inferred provenance at read time.
+      Regression tests added.
+- [x] Suppression policy enforced at export read time, review/outreach
+      eligibility, discovery and contact upsert; add/delete suppression
+      reconciles matching people. Tests added.
+- [x] `/api/companies/{id}/jobs` fixed (referenced non-existent column).
+- [x] Settings `retention_days` override now drives `purge_expired`; partial
+      weight updates merge with current weights and normalize to 100.
+- [x] Native scraper validates every redirect hop; robots fetch validates hops
+      and fails closed on errors; Playwright blocks non-public requests;
+      sidecar providers enforce robots and validate final URL; blocked providers
+      no longer fall back to a robots-unaware scraper.
+- [x] Queue: sync drain claims only its own run; cancel marks pending tasks
+      skipped and discards in-flight work; reclaim finalizes stuck runs;
+      idempotency key has a unique index with race handling.
+- [x] Health endpoint rolls back DB errors and caches provider checks (30 s);
+      `/metrics` requires the API key when configured; auth compare is
+      constant-time.
+- [x] Thin/blocked homepages raise for retry instead of marking companies
+      enriched; job postings absent from a successful refresh are deactivated;
+      stale campaign contacts are removed; role inboxes are not attached to
+      people; existing high-confidence titles are not overwritten by weaker
+      candidates.
+- [x] SMTP probes now reject non-public MX hosts, enforce the probe budget on
+      real address probes, and default `SMTP_PROBE_ENABLED=false`; Hunter needs
+      both key and `HUNTER_ENABLED=true`.
+- [x] API: CSV formula injection neutralized; run creation validates
+      company/campaign/stage; `PATCH /people` persists notes; approval timestamp
+      stored on Person (`approved_at`) and exported; migration added.
+- [x] MCP: suppression uses shared normalization/reconciliation; approved-only
+      listing matches export predicate; legend wording fixed.
+- [x] Job-hunt dashboard/report corrected: failed email lookup is labelled
+      HTTP 429 (not "0 verified"), unusable salary benchmark demoted with raw
+      values behind a warning, activity/draft dates and sourced quotes fixed.
+- [x] Frontend: compose ports bind to 127.0.0.1 by default, proxy validates
+      paths/origin with timeout + JSON errors, security headers added, mobile
+      nav links have aria-labels, external links have contextual labels,
+      contrast of `--faint` improved, report error boundaries added.
+- [ ] Remaining from audit: `min_publish_confidence`, `Campaign.min_confidence`,
+      `budget_usd` and `enabled_providers` are still not enforced (advisory
+      only); add a Postgres CI job + migration check; move the personal
+      job-hunt report out of the Docker image/private volume; pin SearXNG image
+      / unique secret; wire paid verifier into verification if desired.
 
 ## In progress / next
 

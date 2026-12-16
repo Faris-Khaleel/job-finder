@@ -44,6 +44,7 @@ export function Sidebar() {
               href={href}
               className={`nav-link${active ? " active" : ""}`}
               aria-current={active ? "page" : undefined}
+              aria-label={label}
               title={label}
             >
               <Icon />

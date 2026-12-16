@@ -23,7 +23,14 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.enums import OutreachStatus, ReviewStatus
-from app.models import CampaignContact, Company, Evidence, Person, ProviderUsage
+from app.models import (
+    AppSetting,
+    CampaignContact,
+    Company,
+    Evidence,
+    Person,
+    ProviderUsage,
+)
 
 
 def utcnow() -> datetime:
@@ -83,6 +90,13 @@ def purge_expired(
     """
     settings = get_settings()
     now = now or utcnow()
+    if retention_days is None:
+        row = db.get(AppSetting, "overrides")
+        configured = (row.value or {}).get("retention_days") if row and row.value else None
+        try:
+            retention_days = int(configured) if configured is not None else None
+        except (TypeError, ValueError):
+            retention_days = None
     days = settings.retention_days if retention_days is None else retention_days
     cutoff = now - timedelta(days=days)
     report = PurgeReport(dry_run=dry_run)

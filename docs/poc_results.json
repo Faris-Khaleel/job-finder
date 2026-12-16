@@ -1,69 +1,39 @@
 {
   "meta": {
-    "generated_at": "2026-12-15T21:14:01.936770+00:00",
+    "generated_at": "2026-12-16T10:30:24.253808+00:00",
     "python": "3.12.13",
     "platform": "macOS-27.2.1-arm64-arm-64bit",
     "cpu_count": 14,
     "scraping_provider": "firecrawl_local",
     "paid_providers_used": [],
-    "peak_rss_mb_at_start": 93.2
+    "peak_rss_mb_at_start": 93.6
   },
   "discovery": {
     "queries": 14,
-    "candidates": 28,
-    "seconds": 43.5,
+    "candidates": 25,
+    "seconds": 27.3,
     "seed_domains_found": [],
     "seed_recall": 0.0,
     "sample": [
       {
-        "name": "Abu Dhabi: startup jobs",
-        "domain": "startupjobs.ae",
-        "confidence": 0.75
+        "name": "Computer Hope",
+        "domain": "computerhope.com",
+        "confidence": 0.6
+      },
+      {
+        "name": "Dubai Technologies :",
+        "domain": "dt.ae",
+        "confidence": 0.6
       },
       {
         "name": "Fintech Careers",
         "domain": "fintechcareers.com",
-        "confidence": 0.75
+        "confidence": 0.6
       },
       {
-        "name": "Ycombinator",
-        "domain": "ycombinator.com",
-        "confidence": 0.75
-      },
-      {
-        "name": "earlystagestartups.com",
-        "domain": "earlystagestartups.com",
-        "confidence": 0.7
-      },
-      {
-        "name": "eFinancialCareers",
-        "domain": "efinancialcareers.com",
-        "confidence": 0.7
-      },
-      {
-        "name": "Fintechjobsuae",
-        "domain": "fintechjobsuae.com",
-        "confidence": 0.7
-      },
-      {
-        "name": "Michael Page",
-        "domain": "michaelpage.ae",
-        "confidence": 0.7
-      },
-      {
-        "name": "Startupmap",
-        "domain": "startupmap.one",
-        "confidence": 0.7
-      },
-      {
-        "name": "Topstartups",
-        "domain": "topstartups.io",
-        "confidence": 0.7
-      },
-      {
-        "name": "Apptunix",
-        "domain": "apptunix.com",
-        "confidence": 0.65
+        "name": "HP",
+        "domain": "hp.com",
+        "confidence": 0.6
       },
       {
         "name": "Jooble",
@@ -71,13 +41,18 @@
         "confidence": 0.6
       },
       {
-        "name": "Startup",
-        "domain": "startup.jobs",
+        "name": "microsoft.com",
+        "domain": "microsoft.com",
         "confidence": 0.6
       },
       {
-        "name": "Clutch",
-        "domain": "clutch.co",
+        "name": "Technology",
+        "domain": "britannica.com",
+        "confidence": 0.6
+      },
+      {
+        "name": "BBC Technology",
+        "domain": "bbc.com",
         "confidence": 0.55
       },
       {
@@ -86,8 +61,33 @@
         "confidence": 0.55
       },
       {
-        "name": "Getuhired",
-        "domain": "getuhired.co",
+        "name": "European Space Agency",
+        "domain": "esa.int",
+        "confidence": 0.55
+      },
+      {
+        "name": "Fintech Jobs UAE",
+        "domain": "fintechjobsuae.com",
+        "confidence": 0.55
+      },
+      {
+        "name": "Merriam-Webster",
+        "domain": "merriam-webster.com",
+        "confidence": 0.55
+      },
+      {
+        "name": "SciTechDaily",
+        "domain": "scitechdaily.com",
+        "confidence": 0.55
+      },
+      {
+        "name": "Simplilearn",
+        "domain": "simplilearn.com",
+        "confidence": 0.55
+      },
+      {
+        "name": "Softonic",
+        "domain": "softonic.com",
         "confidence": 0.55
       }
     ]
@@ -96,9 +96,9 @@
     {
       "company": "Tabby",
       "domain": "tabby.ai",
-      "run_id": "c384e34c-df79-4ea1-b8c0-da9cd2fe8ce7",
+      "run_id": "116080dd-d950-4440-a279-6fd5eb8bc324",
       "status": "completed",
-      "seconds": 17.4,
+      "seconds": 27.9,
       "tasks": 6,
       "failed_tasks": 0,
       "failure_reasons": [],
@@ -107,14 +107,14 @@
       "linkedin_profiles": 7,
       "emails": 7,
       "email_classifications": {
-        "domain_validated": 7
+        "inferred": 7
       },
       "people_with_email": 7,
       "jobs": 41,
-      "company_evidence_rows": 11,
+      "company_evidence_rows": 13,
       "employment_corroborated": 7,
       "employment_precision_proxy": 1.0,
-      "best_contact_classification": "domain_validated",
+      "best_contact_classification": "inferred",
       "hq_city": "Dubai",
       "industry": "Fintech",
       "careers_url": "https://tabby.ai/careers",
@@ -123,9 +123,9 @@
     {
       "company": "Tamara",
       "domain": "tamara.co",
-      "run_id": "d2a3e294-34a5-4e89-bda7-919661e41710",
+      "run_id": "da1d0888-3b61-4bd6-ba8b-d3d69a1e4abc",
       "status": "completed",
-      "seconds": 14.7,
+      "seconds": 27.2,
       "tasks": 6,
       "failed_tasks": 0,
       "failure_reasons": [],
@@ -135,7 +135,7 @@
       "emails": 0,
       "email_classifications": {},
       "people_with_email": 0,
-      "jobs": 39,
+      "jobs": 40,
       "company_evidence_rows": 11,
       "employment_corroborated": 0,
       "employment_precision_proxy": null,
@@ -148,26 +148,26 @@
     {
       "company": "NymCard",
       "domain": "nymcard.com",
-      "run_id": "a0aa51f6-e6a3-470c-8b04-8af066dab416",
+      "run_id": "6737a8b9-f14c-4a94-89a4-f62724d1423f",
       "status": "completed",
-      "seconds": 27.5,
+      "seconds": 26.8,
       "tasks": 6,
       "failed_tasks": 0,
       "failure_reasons": [],
-      "people": 3,
-      "people_with_target_title": 3,
-      "linkedin_profiles": 3,
-      "emails": 3,
+      "people": 1,
+      "people_with_target_title": 1,
+      "linkedin_profiles": 1,
+      "emails": 1,
       "email_classifications": {
-        "domain_validated": 3
+        "inferred": 1
       },
-      "people_with_email": 3,
+      "people_with_email": 1,
       "jobs": 4,
-      "company_evidence_rows": 11,
-      "employment_corroborated": 3,
+      "company_evidence_rows": 8,
+      "employment_corroborated": 1,
       "employment_precision_proxy": 1.0,
-      "best_contact_classification": "domain_validated",
-      "hq_city": "Ajman",
+      "best_contact_classification": "inferred",
+      "hq_city": null,
       "industry": "Fintech",
       "careers_url": "https://nymcard.com/company/careers",
       "linkedin_url": "https://linkedin.com/company/nymcard"
@@ -175,9 +175,9 @@
     {
       "company": "Wio",
       "domain": "wio.io",
-      "run_id": "4c96942f-10f4-449a-a12c-6a1cefc8f8a9",
+      "run_id": "c1b7dd64-8af0-49d6-bdcd-41ed0d104548",
       "status": "completed",
-      "seconds": 15.5,
+      "seconds": 21.4,
       "tasks": 6,
       "failed_tasks": 0,
       "failure_reasons": [],
@@ -186,14 +186,14 @@
       "linkedin_profiles": 5,
       "emails": 5,
       "email_classifications": {
-        "domain_validated": 5
+        "inferred": 5
       },
       "people_with_email": 5,
       "jobs": 0,
       "company_evidence_rows": 13,
       "employment_corroborated": 5,
       "employment_precision_proxy": 1.0,
-      "best_contact_classification": "domain_validated",
+      "best_contact_classification": "inferred",
       "hq_city": "Abu Dhabi",
       "industry": "Banking",
       "careers_url": "https://wio.io/careers",
@@ -202,9 +202,9 @@
     {
       "company": "Careem",
       "domain": "careem.com",
-      "run_id": "fb868bb4-a8e4-4475-a614-2a1fc2c4a75c",
+      "run_id": "7d09cd69-3efe-48eb-9986-6aa9b2140940",
       "status": "completed",
-      "seconds": 19.3,
+      "seconds": 34.4,
       "tasks": 6,
       "failed_tasks": 0,
       "failure_reasons": [],
@@ -213,14 +213,14 @@
       "linkedin_profiles": 11,
       "emails": 11,
       "email_classifications": {
-        "domain_validated": 11
+        "inferred": 11
       },
       "people_with_email": 11,
       "jobs": 7,
       "company_evidence_rows": 10,
       "employment_corroborated": 11,
       "employment_precision_proxy": 1.0,
-      "best_contact_classification": "domain_validated",
+      "best_contact_classification": "inferred",
       "hq_city": "Dubai",
       "industry": "Fintech",
       "careers_url": "https://careem.com/en-ae/careers",
@@ -229,25 +229,25 @@
     {
       "company": "Talabat",
       "domain": "talabat.com",
-      "run_id": "9493b4ca-dac8-4d26-8fc7-e37a3532dafe",
+      "run_id": "cc82f9d3-cbe9-4460-a0ad-fe069a9e41f7",
       "status": "completed",
-      "seconds": 16.9,
+      "seconds": 38.6,
       "tasks": 6,
       "failed_tasks": 0,
       "failure_reasons": [],
-      "people": 5,
-      "people_with_target_title": 5,
-      "linkedin_profiles": 5,
-      "emails": 5,
+      "people": 4,
+      "people_with_target_title": 4,
+      "linkedin_profiles": 4,
+      "emails": 4,
       "email_classifications": {
-        "domain_validated": 5
+        "inferred": 4
       },
-      "people_with_email": 5,
+      "people_with_email": 4,
       "jobs": 8,
-      "company_evidence_rows": 9,
-      "employment_corroborated": 5,
+      "company_evidence_rows": 11,
+      "employment_corroborated": 4,
       "employment_precision_proxy": 1.0,
-      "best_contact_classification": "domain_validated",
+      "best_contact_classification": "inferred",
       "hq_city": "Dubai",
       "industry": "Logistics",
       "careers_url": "https://careers.deliveryhero.com/talabat",
@@ -256,9 +256,9 @@
     {
       "company": "Property Finder",
       "domain": "propertyfinder.ae",
-      "run_id": "e6f5cead-48bb-480d-8f01-b6103daed3e3",
+      "run_id": "eac46c70-5d09-4f54-b919-85730ae559a7",
       "status": "completed",
-      "seconds": 17.7,
+      "seconds": 41.2,
       "tasks": 6,
       "failed_tasks": 0,
       "failure_reasons": [],
@@ -269,7 +269,7 @@
       "email_classifications": {},
       "people_with_email": 0,
       "jobs": 0,
-      "company_evidence_rows": 11,
+      "company_evidence_rows": 12,
       "employment_corroborated": 0,
       "employment_precision_proxy": null,
       "best_contact_classification": null,
@@ -281,36 +281,36 @@
     {
       "company": "Bayut",
       "domain": "bayut.com",
-      "run_id": "36c8d10a-249a-4cb5-aa08-c478c13aec55",
+      "run_id": "567c49f9-0e07-4c74-b49d-cf5e788a2955",
       "status": "completed",
-      "seconds": 28.3,
-      "tasks": 6,
-      "failed_tasks": 0,
-      "failure_reasons": [],
-      "people": 1,
-      "people_with_target_title": 1,
-      "linkedin_profiles": 1,
-      "emails": 1,
-      "email_classifications": {
-        "domain_validated": 1
-      },
-      "people_with_email": 1,
+      "seconds": 72.6,
+      "tasks": 2,
+      "failed_tasks": 1,
+      "failure_reasons": [
+        "RuntimeError: homepage fetch failed for https://bayut.com: HTTP 401 for https://bayut.com"
+      ],
+      "people": 0,
+      "people_with_target_title": 0,
+      "linkedin_profiles": 0,
+      "emails": 0,
+      "email_classifications": {},
+      "people_with_email": 0,
       "jobs": 0,
-      "company_evidence_rows": 3,
-      "employment_corroborated": 1,
-      "employment_precision_proxy": 1.0,
-      "best_contact_classification": "domain_validated",
+      "company_evidence_rows": 0,
+      "employment_corroborated": 0,
+      "employment_precision_proxy": null,
+      "best_contact_classification": null,
       "hq_city": null,
       "industry": null,
-      "careers_url": "https://bayut.com/brokers/susan-jobs-1932633.html",
+      "careers_url": null,
       "linkedin_url": null
     },
     {
       "company": "Astra Tech",
       "domain": "astratech.ae",
-      "run_id": "5fd3cf77-40eb-4f9c-999d-c65f40498089",
+      "run_id": "b951fd08-fc77-4c0a-8494-46afcd268f81",
       "status": "completed",
-      "seconds": 17.3,
+      "seconds": 47.7,
       "tasks": 6,
       "failed_tasks": 0,
       "failure_reasons": [],
@@ -319,25 +319,25 @@
       "linkedin_profiles": 2,
       "emails": 2,
       "email_classifications": {
-        "domain_validated": 2
+        "inferred": 2
       },
       "people_with_email": 2,
-      "jobs": 17,
-      "company_evidence_rows": 8,
+      "jobs": 1,
+      "company_evidence_rows": 6,
       "employment_corroborated": 2,
       "employment_precision_proxy": 1.0,
-      "best_contact_classification": "domain_validated",
-      "hq_city": "Dubai",
+      "best_contact_classification": "inferred",
+      "hq_city": null,
       "industry": "Fintech",
-      "careers_url": "https://careers.astratech.ae/jobs/show_more",
+      "careers_url": "https://careers.astratech.ae/jobs/8804726-qa-automation-engineer-mobile-ai-assisted-testing",
       "linkedin_url": null
     },
     {
       "company": "Justlife",
       "domain": "justlife.com",
-      "run_id": "f633252e-0f21-484f-87fe-d08f621dd90e",
+      "run_id": "82c31063-c6d9-4154-a074-285b8084e3a5",
       "status": "completed",
-      "seconds": 17.2,
+      "seconds": 31.7,
       "tasks": 6,
       "failed_tasks": 0,
       "failure_reasons": [],
@@ -346,16 +346,16 @@
       "linkedin_profiles": 1,
       "emails": 1,
       "email_classifications": {
-        "domain_validated": 1
+        "inferred": 1
       },
       "people_with_email": 1,
       "jobs": 0,
-      "company_evidence_rows": 8,
+      "company_evidence_rows": 7,
       "employment_corroborated": 1,
       "employment_precision_proxy": 1.0,
-      "best_contact_classification": "domain_validated",
-      "hq_city": "Dubai",
-      "industry": "Insurtech",
+      "best_contact_classification": "inferred",
+      "hq_city": null,
+      "industry": null,
       "careers_url": "https://career.justlife.com/",
       "linkedin_url": null
     }
@@ -363,18 +363,18 @@
   "totals": {
     "companies": 10,
     "companies_completed": 10,
-    "people": 35,
-    "people_with_email": 35,
-    "emails": 35,
-    "emails_with_domain_or_better": 35,
+    "people": 31,
+    "people_with_email": 31,
+    "emails": 31,
+    "emails_with_domain_or_better": 0,
     "email_coverage": 1.0,
-    "jobs": 116,
-    "seconds": 191.8,
-    "seconds_per_company": 19.2,
-    "peak_rss_mb": 167.9,
+    "jobs": 101,
+    "seconds": 369.5,
+    "seconds_per_company": 37.0,
+    "peak_rss_mb": 181.7,
     "paid_cost_usd": 0.0,
     "cost_per_contact_usd": 0.0,
-    "classified_checks": 35,
-    "provider_usage_rows": 302
+    "classified_checks": 31,
+    "provider_usage_rows": 270
   }
 }

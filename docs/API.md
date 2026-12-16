@@ -5,7 +5,7 @@ Interactive docs: `/docs`, OpenAPI JSON: `/openapi.json`.
 
 ## Authentication
 
-If `ADMIN_API_KEY` is set, every route except `GET /api/health` requires:
+If `ADMIN_API_KEY` is set, every `/api/*` route except `GET /api/health` (and `/metrics`) requires:
 
 ```
 X-API-Key: <key>
@@ -31,7 +31,7 @@ Retry-After: 37
 ```
 
 The limiter is per API process. If the API is ever scaled horizontally, move
-the counters to Postgres or Redis. `/metrics` is not rate-limited.
+the counters to Postgres or Redis. `/metrics` is not rate-limited but requires the API key when one is set.
 
 ## Errors
 
@@ -65,7 +65,7 @@ Validation errors use FastAPI's standard shape:
 
 `status` is `degraded` when the database probe fails.
 
-### `GET /metrics` (public, Prometheus text format)
+### `GET /metrics` (API key when configured; Prometheus text format)
 
 Operational counters and gauges; no personal data. Scraped by Prometheus or
 read with `curl http://localhost:8000/metrics`:
@@ -140,7 +140,7 @@ Query: `query` (name/domain substring), `status`, `industry`, `city`,
 ### `GET /api/companies/{id}`
 
 `CompanyDetail`: the company fields plus `locations`, `sources`, `people_count`,
-`open_jobs`, and `top_people` (top five by relevance).
+`open_jobs`, and `top_people` (up to eight by relevance).
 
 ### `POST /api/companies`
 
@@ -148,8 +148,8 @@ Query: `query` (name/domain substring), `status`, `industry`, `city`,
 {"name": "Tabby", "domain": "tabby.ai", "website_url": "https://tabby.ai", "industry": "Fintech", "hq_city": "Dubai"}
 ```
 
-Returns 201 with `CompanyOut`. Deduplicated by domain; an existing company is
-returned rather than duplicated.
+Returns 201 with `CompanyOut`. Deduplicated by domain; a duplicate domain returns
+`409` with the existing company domain named.
 
 ### `PATCH /api/companies/{id}`
 
@@ -212,7 +212,7 @@ Ordered by `relevance_score` then `confidence`.
 
 ### `PATCH /api/people/{id}`
 
-`review_status`, `outreach_status`, `notes`. Prefer the review endpoint so
+`review_status`, `outreach_status`, `notes` (persisted on the person). Prefer the review endpoint so
 outreach eligibility is recomputed.
 
 ### `POST /api/people/{id}/review`

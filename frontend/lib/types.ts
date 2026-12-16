@@ -240,6 +240,7 @@ export interface Settings {
   weighted_defaults: Record<string, number>;
   default_contacts_per_company: number;
   min_publish_confidence: number;
+  min_relevance_score: number;
   retention_days: number;
   provider_flags: Record<string, boolean>;
   smtp_probe_enabled: boolean;
@@ -306,6 +307,8 @@ export interface JobHuntSalaryBenchmark {
   sample_size: number;
   confidence_grade: string;
   confidence_label: string;
+  usable: boolean;
+  sample_note: string;
   reasons: string[];
   takeaway: string;
 }
@@ -358,6 +361,8 @@ export interface JobHuntDraft {
   title: string;
   hook_source: string;
   hook_date: string;
+  hook_stale?: boolean;
+  hook_age_days?: number;
   subject: string;
   body: string;
 }
@@ -389,7 +394,9 @@ export interface JobHuntReport {
     best_paying_known: number;
     companies: number;
     executives: number;
-    verified_emails: number;
+    verified_emails: number | null;
+    email_lookup_status?: string;
+    email_lookup_note?: string;
   };
   strong_fits: JobHuntFit[];
   best_paying: JobHuntPayRow[];

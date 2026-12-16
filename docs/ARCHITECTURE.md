@@ -184,10 +184,12 @@ Everything else is `inferred`. This is displayed verbatim in the UI.
   `freshness_expires_at` when discovered; companies get it on enrichment. The
   worker tick calls `purge_expired`; `leadforge purge [--dry-run]` runs it
   manually. Approved records survive freshness expiry until the hard
-  `RETENTION_DAYS` ceiling; suppressed people are never auto-deleted.
+  `RETENTION_DAYS` ceiling; suppressed people are exempt from the short
+  freshness purge but are deleted at the hard retention ceiling, while the
+  `SuppressionEntry` keeps blocking rediscovery/export.
 - **Rate limiting.** In-process sliding window on `/api/*` except
   `/api/health` (see `docs/API.md`).
-- **Metrics.** `GET /metrics` renders Prometheus text from database gauges
+- **Metrics.** `GET /metrics` (API-key protected when configured) renders Prometheus text from database gauges
   (counts of companies, people, approved people, task states, provider
   requests/cost) and in-process HTTP counters. No PII.
 - **Structured logs.** `app/logging_config.py` emits one JSON object per line

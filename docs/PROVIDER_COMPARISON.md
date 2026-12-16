@@ -58,7 +58,7 @@ own person records from public pages and search snippets, with evidence.
 
 ## Why no paid provider is required
 
-The POC produced 40 contacts across 7 of 10 companies with **$0** of paid API
+The latest POC produced 31 contacts across 7 of 10 companies (3 companies had zero contacts: two empty, one blocked homepage). All 31 emails were pattern-inferred and remain internal-only with **$0** of paid API
 spend. Paid providers exist as optional interfaces for operators who want
 mailbox verification or a larger people index. They cannot be enabled by
 configuration drift: the code requires both a key and an explicit

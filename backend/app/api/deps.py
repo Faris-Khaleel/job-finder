@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 from collections.abc import Iterator
 
 from fastapi import Header, HTTPException, status
@@ -28,7 +29,7 @@ def require_api_key(
     supplied = x_api_key
     if not supplied and authorization and authorization.lower().startswith("bearer "):
         supplied = authorization.split(" ", 1)[1].strip()
-    if supplied != expected:
+    if not supplied or not hmac.compare_digest(supplied.encode(), expected.encode()):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="invalid or missing API key",

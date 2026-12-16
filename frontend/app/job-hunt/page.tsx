@@ -3,10 +3,17 @@ import type { JobHuntReport } from "@/lib/types";
 import { ErrorPanel, PageHeader, StatCard, Time } from "@/components/ui";
 import { ExternalIcon } from "@/components/icons";
 
-function ExtLink({ href, label }: { href: string; label?: string }) {
+function ExtLink({ href, label, context }: { href: string; label?: string; context?: string }) {
+  const text = label ?? "open";
   return (
-    <a className="ext" href={href} target="_blank" rel="noreferrer">
-      {label ?? "open"} <ExternalIcon width={9} height={9} />
+    <a
+      className="ext"
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      aria-label={context ? `${context} — ${text} (opens in a new tab)` : `${text} (opens in a new tab)`}
+    >
+      {text} <ExternalIcon width={9} height={9} />
     </a>
   );
 }
@@ -45,7 +52,7 @@ export default async function JobHuntPage() {
             Jobs, hiring executives, recent activity and outreach drafts for {data.profile.location}, last{" "}
             {data.campaign.posted_within_days} days.{" "}
             <span className="faint">
-              Generated <Time value={data.generated_at} /> · {data.source}
+              As of <Time value={data.generated_at} /> · {data.source}
             </span>
           </>
         }
@@ -70,8 +77,8 @@ export default async function JobHuntPage() {
           <StatCard label="Executives" value={s.executives} foot="2 per company" />
           <StatCard
             label="Verified emails"
-            value={s.verified_emails}
-            foot="LinkedIn is the first channel"
+            value={s.verified_emails ?? "—"}
+            foot="lookup failed (429) — not a zero"
           />
         </div>
 
@@ -112,7 +119,7 @@ export default async function JobHuntPage() {
         <section className="card">
           <div className="card-head">
             <h2>Strong fits</h2>
-            <span className="mono faint">up to 10 · ranked by fit</span>
+            <span className="mono faint">up to 10 · shortlisted &amp; ordered by judgement</span>
           </div>
           <div className="table-wrap">
             <table>
@@ -140,16 +147,20 @@ export default async function JobHuntPage() {
                     </td>
                     <td className="dim nowrap">{fit.location}</td>
                     <td>
-                      {fit.salary === "Not published" ? (
+                      {fit.salary.toLowerCase().includes("not published") ? (
                         <span className="dim">not published</span>
                       ) : (
-                        <span className="badge ok">{fit.salary}</span>
+                        <span className="badge warn">{fit.salary}</span>
                       )}
                     </td>
                     <td className="dim nowrap">{fit.posted}</td>
                     <td style={{ maxWidth: 380 }}>{fit.why}</td>
                     <td className="nowrap">
-                      <ExtLink href={fit.link} label="posting" />
+                      <ExtLink
+                        href={fit.link}
+                        label="posting"
+                        context={`${fit.role} at ${fit.company}`}
+                      />
                     </td>
                   </tr>
                 ))}
@@ -162,7 +173,7 @@ export default async function JobHuntPage() {
           <section className="card">
             <div className="card-head">
               <h2>Best paying fits</h2>
-              <span className="mono faint">sort_by: salary</span>
+              <span className="mono faint">Hirebase salary-sorted search</span>
             </div>
             <div className="card-body">
               <p className="subtle" style={{ marginTop: 0 }}>
@@ -188,11 +199,15 @@ export default async function JobHuntPage() {
                         </td>
                         <td>{row.role}</td>
                         <td>
-                          <span className="badge ok">{row.salary}</span>
+                          <span className="badge warn">{row.salary}</span>
                         </td>
                         <td className="dim nowrap">{row.posted}</td>
                         <td>
-                          <ExtLink href={row.link} label="posting" />
+                          <ExtLink
+                            href={row.link}
+                            label="posting"
+                            context={`${row.role} at ${row.company}`}
+                          />
                         </td>
                       </tr>
                     ))}
@@ -204,23 +219,33 @@ export default async function JobHuntPage() {
 
           <section className="card">
             <div className="card-head">
-              <h2>Salary benchmark</h2>
+              <h2>Salary benchmark — not usable</h2>
               <span className="badge bad">{bench.confidence_grade}</span>
             </div>
             <div className="card-body">
-              <div className="cell-title">{bench.role}</div>
-              <dl className="kv" style={{ marginTop: 12 }}>
-                <dt>Median</dt>
-                <dd className="mono">{bench.median}</dd>
-                <dt>25th percentile</dt>
-                <dd className="mono">{bench.p25}</dd>
-                <dt>75th percentile</dt>
-                <dd className="mono">{bench.p75}</dd>
-                <dt>Sample</dt>
-                <dd className="mono">{bench.sample_size} salary observations</dd>
-                <dt>Confidence</dt>
-                <dd>{bench.confidence_label}</dd>
-              </dl>
+              <div className="cell-title">
+                {bench.role} ·{" "}
+                <ExtLink href={bench.job_link} label="posting" context={bench.role} />
+              </div>
+              <div className="notice" style={{ marginTop: 10 }}>
+                <strong>Do not use these figures to negotiate.</strong> {bench.sample_note}
+              </div>
+              <div className="cell-sub" style={{ marginTop: 10 }}>
+                Confidence: {bench.confidence_label} · {bench.sample_size} salary observations
+              </div>
+              <details style={{ marginTop: 10 }}>
+                <summary className="subtle" style={{ cursor: "pointer", fontSize: 12 }}>
+                  Raw provider output (unreliable)
+                </summary>
+                <dl className="kv" style={{ marginTop: 8, opacity: 0.75 }}>
+                  <dt>Median (p50)</dt>
+                  <dd className="mono">{bench.median}</dd>
+                  <dt>25th percentile</dt>
+                  <dd className="mono">{bench.p25}</dd>
+                  <dt>75th percentile</dt>
+                  <dd className="mono">{bench.p75}</dd>
+                </dl>
+              </details>
               <ul className="hunt-list">
                 {bench.reasons.map((reason) => (
                   <li key={reason}>{reason}</li>
@@ -247,7 +272,12 @@ export default async function JobHuntPage() {
                       {company.name} <span className="mono faint">{company.domain}</span>
                     </div>
                     <div className="cell-sub">
-                      Target role: {company.role} · <ExtLink href={company.role_link} label="posting" />
+                      Target role: {company.role} ·{" "}
+                      <ExtLink
+                        href={company.role_link}
+                        label="posting"
+                        context={`${company.role} at ${company.name}`}
+                      />
                     </div>
                   </div>
                 </div>
@@ -258,7 +288,7 @@ export default async function JobHuntPage() {
                         <th>Executive</th>
                         <th>Title</th>
                         <th>Owns hire</th>
-                        <th>Verified work email</th>
+                        <th>Email status</th>
                         <th>LinkedIn</th>
                       </tr>
                     </thead>
@@ -280,7 +310,11 @@ export default async function JobHuntPage() {
                             ) : null}
                           </td>
                           <td className="nowrap">
-                            <ExtLink href={person.linkedin} label="profile" />
+                            <ExtLink
+                              href={person.linkedin}
+                              label="profile"
+                              context={`${person.name} on LinkedIn`}
+                            />
                           </td>
                         </tr>
                       ))}
@@ -298,7 +332,9 @@ export default async function JobHuntPage() {
         <section className="card">
           <div className="card-head">
             <h2>Executive activity</h2>
-            <span className="mono faint">LinkedIn · X · talks · podcasts · blogs · company news</span>
+            <span className="mono faint">
+              as of {data.generated_at.slice(0, 10)} · LinkedIn · X · talks · podcasts · blogs · company news
+            </span>
           </div>
           <div className="card-body stack">
             {data.activity.map((act) => (
@@ -314,17 +350,27 @@ export default async function JobHuntPage() {
                     <span className={`badge ${act.recent_90d ? "ok" : "warn"}`}>
                       {act.recent_90d ? "active in 90 days" : "no own post in 90 days"}
                     </span>
-                    <ExtLink href={act.linkedin} label="LinkedIn" />
+                    <ExtLink
+                      href={act.linkedin}
+                      label="LinkedIn"
+                      context={`${act.person} on LinkedIn`}
+                    />
                   </div>
                 </div>
                 <div className="cell-sub" style={{ marginTop: 6 }}>
                   {act.recent_note}
                 </div>
-                {!act.recent_90d && act.newest_own ? (
+                {act.newest_own ? (
                   <div className="hunt-newest">
-                    <span className="badge neutral">newest own post · {act.newest_own.date}</span>{" "}
+                    <span className="badge neutral">
+                      {act.recent_90d ? "latest own post" : "newest own post"} · {act.newest_own.date}
+                    </span>{" "}
                     <span>{act.newest_own.text}</span>{" "}
-                    <ExtLink href={act.newest_own.url} label="source" />
+                    <ExtLink
+                      href={act.newest_own.url}
+                      label="source"
+                      context={`${act.person} — ${act.newest_own.date}`}
+                    />
                     {act.newest_own.note ? (
                       <div className="cell-sub">{act.newest_own.note}</div>
                     ) : null}
@@ -338,7 +384,11 @@ export default async function JobHuntPage() {
                           {item.company_news ? `company news · ${item.kind}` : item.kind}
                         </span>{" "}
                         <span className="mono faint">{item.date}</span> · {item.text}{" "}
-                        <ExtLink href={item.url} label="link" />
+                        <ExtLink
+                          href={item.url}
+                          label="link"
+                          context={`${act.person} — ${item.text}`}
+                        />
                       </li>
                     ))}
                   </ul>
@@ -365,7 +415,7 @@ export default async function JobHuntPage() {
 
         <section className="card">
           <div className="card-head">
-            <h2>Email drafts</h2>
+            <h2>Outreach drafts</h2>
             <span className="mono faint">short · tied to a dated hook · nothing sent</span>
           </div>
           <div className="card-body stack">
@@ -378,7 +428,10 @@ export default async function JobHuntPage() {
                     </span>
                     <span className="dim"> · {draft.title}, {draft.company}</span>
                   </div>
-                  <span className="badge neutral">hook: {draft.hook_date}</span>
+                  <span className={`badge ${draft.hook_stale ? "warn" : "ok"}`}>
+                    hook: {draft.hook_date}
+                    {draft.hook_stale ? ` · ${draft.hook_age_days}d old` : ""}
+                  </span>
                 </div>
                 <div className="cell-sub" style={{ marginTop: 4 }}>
                   {draft.hook_source}
@@ -408,9 +461,11 @@ export default async function JobHuntPage() {
               Recruiters/staffing firms skipped: {data.campaign.recruiters_skipped.join(", ")}.
             </div>
             <div className="notice" style={{ marginTop: 12 }}>
-              Verified work emails are fetched with <span className="mono">people_company_enrich</span>{" "}
-              (<span className="mono">verified_only: true</span>). Unverified leads are labelled and
-              should not be treated as confirmed mailboxes. Nothing here is sent automatically.
+              The verified-email lookup did not complete: Firecrawl&apos;s{" "}
+              <span className="mono">people_company_enrich</span> email waterfall returned HTTP 429
+              for all six people. A failed lookup is not a verified zero. Unverified leads are
+              labelled and must not be treated as confirmed mailboxes. Nothing here is sent
+              automatically.
             </div>
           </div>
         </section>

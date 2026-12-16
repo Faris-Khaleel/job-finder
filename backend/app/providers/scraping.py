@@ -30,39 +30,64 @@ def _assert_fetchable(url: str) -> None:
 
 
 class _RobotsCache:
-    """Small per-host robots.txt cache. Respecting robots is non-negotiable."""
+    """Small per-host robots.txt cache. Respecting robots is non-negotiable.
+
+    Every robots.txt fetch validates redirect hops with ``ensure_public_url``.
+    Network errors, 401/403/5xx responses and redirect loops fail closed
+    (disallow) rather than silently allowing the scrape. 404/410 means allow all
+    as per the robots convention.
+    """
 
     def __init__(self) -> None:
-        self._cache: dict[str, RobotFileParser] = {}
+        self._cache: dict[str, tuple[float, bool | RobotFileParser]] = {}
         self._lock = threading.Lock()
+
+    def _fetch(self, origin: str, user_agent: str) -> bool | RobotFileParser:
+        url = urljoin(origin, "/robots.txt")
+        headers = {"User-Agent": user_agent}
+        try:
+            with httpx.Client(timeout=8.0, follow_redirects=False) as client:
+                for _ in range(4):
+                    try:
+                        ensure_public_url(url)
+                    except UnsafeUrl:
+                        return False
+                    resp = client.get(url, headers=headers)
+                    if resp.status_code in (301, 302, 303, 307, 308):
+                        location = resp.headers.get("location")
+                        if not location:
+                            return False
+                        url = urljoin(url, location)
+                        continue
+                    if 200 <= resp.status_code < 300:
+                        parser = RobotFileParser()
+                        parser.parse(resp.text.splitlines())
+                        return parser
+                    return resp.status_code in (404, 410)
+        except Exception:
+            return False
+        return False
 
     def allowed(self, url: str, user_agent: str) -> bool:
         parts = urlparse(url)
         if not parts.scheme or not parts.netloc:
             return False
         origin = f"{parts.scheme}://{parts.netloc}"
+        now = time.time()
         with self._lock:
-            parser = self._cache.get(origin)
-        if parser is None:
-            parser = RobotFileParser()
-            parser.set_url(urljoin(origin, "/robots.txt"))
-            try:
-                with httpx.Client(timeout=8.0, follow_redirects=True) as client:
-                    resp = client.get(
-                        urljoin(origin, "/robots.txt"), headers={"User-Agent": user_agent}
-                    )
-                if resp.status_code == 200:
-                    parser.parse(resp.text.splitlines())
-                else:
-                    parser.allow_all = True
-            except Exception:
-                parser.allow_all = True
+            cached = self._cache.get(origin)
+        if cached is None or now - cached[0] > 3600:
+            result = self._fetch(origin, user_agent)
             with self._lock:
-                self._cache[origin] = parser
+                self._cache[origin] = (now, result)
+            cached = (now, result)
+        result = cached[1]
+        if isinstance(result, bool):
+            return result
         try:
-            return parser.can_fetch(user_agent, url)
+            return result.can_fetch(user_agent, url)
         except Exception:
-            return True
+            return False
 
 
 _robots = _RobotsCache()
@@ -145,9 +170,23 @@ class NativeScrapingProvider(ScrapingProvider):
         )
         self.user_agent = settings.http_user_agent
         self.respect_robots = settings.respect_robots_txt
+        self.user_agent = settings.http_user_agent
 
     def health_check(self) -> ProviderHealth:
         return ProviderHealth(self.name, True, "always available")
+
+    def _get_safe(self, client: httpx.Client, url: str) -> httpx.Response:
+        current = url
+        for _ in range(6):
+            _assert_fetchable(current)
+            if self.respect_robots and not _robots.allowed(current, self.user_agent):
+                raise ProviderBlocked(f"robots.txt disallows {current}")
+            resp = client.get(current)
+            if resp.status_code in (301, 302, 303, 307, 308) and resp.headers.get("location"):
+                current = urljoin(current, resp.headers["location"])
+                continue
+            return resp
+        raise ProviderError(f"too many redirects for {url}")
 
     def scrape(self, url: str, *, render: bool | None = None) -> ScrapedPage:
         _assert_fetchable(url)
@@ -162,9 +201,9 @@ class NativeScrapingProvider(ScrapingProvider):
         }
         try:
             with httpx.Client(
-                timeout=self.timeout, headers=headers, follow_redirects=True
+                timeout=self.timeout, headers=headers, follow_redirects=False
             ) as client:
-                resp = client.get(url)
+                resp = self._get_safe(client, url)
         except httpx.TimeoutException as exc:
             self.record_usage("scrape", success=False, error="timeout")
             raise ProviderError(f"timeout fetching {url}") from exc
@@ -259,12 +298,32 @@ class PlaywrightScrapingProvider(ScrapingProvider):
         try:
             browser = self._get_browser()
             context = browser.new_context(user_agent=self.user_agent, locale="en-US")
+
+            def _guard(route):
+                request_url = route.request.url
+                if request_url.startswith(("data:", "blob:", "about:")):
+                    route.continue_()
+                    return
+                try:
+                    ensure_public_url(request_url)
+                except UnsafeUrl:
+                    route.abort()
+                    return
+                route.continue_()
+
+            context.route("**/*", _guard)
             page = context.new_page()
             page.goto(url, wait_until="domcontentloaded", timeout=self.timeout_ms)
             with contextlib.suppress(Exception):
                 page.wait_for_load_state("networkidle", timeout=7000)
             html = page.content()
             final_url = page.url
+            try:
+                ensure_public_url(final_url)
+            except UnsafeUrl as exc:
+                raise ProviderBlocked(
+                    f"playwright landed on unsafe url {final_url}: {exc}"
+                ) from exc
             context.close()
         except Exception as exc:
             self.record_usage("scrape", success=False, error=str(exc))
@@ -304,6 +363,7 @@ class FirecrawlLocalScrapingProvider(ScrapingProvider):
             **kwargs,
         )
         self.base_url = (base_url or settings.firecrawl_local_url).rstrip("/")
+        self.respect_robots = settings.respect_robots_txt
 
     def health_check(self) -> ProviderHealth:
         start = time.monotonic()
@@ -317,6 +377,8 @@ class FirecrawlLocalScrapingProvider(ScrapingProvider):
 
     def scrape(self, url: str, *, render: bool | None = None) -> ScrapedPage:
         _assert_fetchable(url)
+        if self.respect_robots and not _robots.allowed(url, self.user_agent):
+            raise ProviderBlocked(f"robots.txt disallows {url}")
         self.limiter.acquire()
         start = time.monotonic()
         payload = {"url": url, "formats": ["markdown", "html", "links"]}
@@ -332,6 +394,13 @@ class FirecrawlLocalScrapingProvider(ScrapingProvider):
         data = resp.json().get("data", {})
         html = data.get("html") or data.get("rawHtml") or ""
         metadata = data.get("metadata") or {}
+        final_url = metadata.get("url") or metadata.get("sourceURL") or url
+        try:
+            ensure_public_url(final_url)
+        except UnsafeUrl as exc:
+            raise ProviderBlocked(
+                f"firecrawl-local landed on unsafe url {final_url}: {exc}"
+            ) from exc
         text = ""
         if html:
             _, text, _ = extract_content(html)
@@ -342,7 +411,7 @@ class FirecrawlLocalScrapingProvider(ScrapingProvider):
         self.record_usage("scrape", latency_ms=latency, success=True)
         return ScrapedPage(
             url=url,
-            final_url=metadata.get("url") or metadata.get("sourceURL") or url,
+            final_url=final_url,
             status_code=metadata.get("statusCode") or 200,
             html=html,
             text=text,
@@ -367,6 +436,8 @@ class Crawl4AIScrapingProvider(ScrapingProvider):
             **kwargs,
         )
         self.base_url = (base_url or settings.crawl4ai_url).rstrip("/")
+        self.respect_robots = settings.respect_robots_txt
+        self.user_agent = settings.http_user_agent
 
     def health_check(self) -> ProviderHealth:
         start = time.monotonic()
@@ -380,6 +451,8 @@ class Crawl4AIScrapingProvider(ScrapingProvider):
 
     def scrape(self, url: str, *, render: bool | None = None) -> ScrapedPage:
         _assert_fetchable(url)
+        if self.respect_robots and not _robots.allowed(url, self.user_agent):
+            raise ProviderBlocked(f"robots.txt disallows {url}")
         self.limiter.acquire()
         start = time.monotonic()
         try:
@@ -403,6 +476,11 @@ class Crawl4AIScrapingProvider(ScrapingProvider):
         if not results:
             raise ProviderError("crawl4ai returned no results")
         item = results[0]
+        final_url = item.get("url") or url
+        try:
+            ensure_public_url(final_url)
+        except UnsafeUrl as exc:
+            raise ProviderBlocked(f"crawl4ai landed on unsafe url {final_url}: {exc}") from exc
         markdown = item.get("markdown") or ""
         if isinstance(markdown, dict):
             markdown = markdown.get("raw_markdown") or markdown.get("fit_markdown") or ""
@@ -412,7 +490,7 @@ class Crawl4AIScrapingProvider(ScrapingProvider):
         self.record_usage("scrape", latency_ms=latency, success=bool(item.get("success", True)))
         return ScrapedPage(
             url=url,
-            final_url=item.get("url") or url,
+            final_url=final_url,
             status_code=item.get("status_code") or 200,
             html=html,
             text=text or markdown,
