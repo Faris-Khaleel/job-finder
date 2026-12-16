@@ -791,6 +791,48 @@ def list_pending_followups(
     return rows_sorted[: max(0, limit)]
 
 
+def mark_due_followups(
+    db: Session,
+    *,
+    now: datetime | None = None,
+    created_by: str = "system",
+) -> int:
+    """Move due applied/interview applications into ``follow_up_required``.
+
+    Only pre-follow-up statuses are moved; a row already in follow-up is left
+    untouched so repeated maintenance ticks stay idempotent.
+    """
+    now = _aware(now) or datetime.now(UTC)
+    due_statuses = {
+        ApplicationStatus.APPLIED,
+        ApplicationStatus.CONTACTED_RECRUITER,
+        ApplicationStatus.INTERVIEW_SCHEDULED,
+    }
+    rows = db.scalars(
+        select(JobApplication).where(
+            JobApplication.status.in_([s.value for s in due_statuses]),
+            JobApplication.follow_up_at.isnot(None),
+        )
+    ).all()
+    marked = 0
+    for application in rows:
+        follow_up = _aware(application.follow_up_at)
+        if follow_up is None or follow_up > now:
+            continue
+        transition_application(
+            db,
+            application,
+            ApplicationStatus.FOLLOW_UP_REQUIRED,
+            note="follow-up due",
+            created_by=created_by,
+            occurred_at=now,
+        )
+        marked += 1
+    if marked:
+        db.flush()
+    return marked
+
+
 def expire_applications_for_inactive_jobs(
     db: Session,
     *,

@@ -311,6 +311,16 @@ def stage_discover_companies(db: Session, providers: ProviderBundle, task) -> St
         stats["enqueued"] += 1
         next_tasks.extend(_company_tasks(company, campaign))
 
+    if campaign and (
+        campaign.job_search_terms or campaign.target_titles or campaign.keywords
+    ):
+        next_tasks.append(
+            {
+                "stage": "discover_job_listings",
+                "payload": {"campaign_id": str(campaign.id)},
+            }
+        )
+
     db.flush()
     return StageResult(stats=stats, next_tasks=next_tasks)
 
@@ -1303,6 +1313,199 @@ def _select_contacts(
 
 
 # ---------------------------------------------------------------------------
+# Stage: job board search, candidate matching and job-contact scoring
+# ---------------------------------------------------------------------------
+
+
+def _stage_campaign(db: Session, payload: dict[str, Any] | None) -> Campaign | None:
+    return _get_campaign(db, payload)
+
+
+def _payload_job_ids(payload: dict[str, Any]) -> list[uuid.UUID] | None:
+    raw = payload.get("job_ids")
+    if raw is None:
+        return None
+    out: list[uuid.UUID] = []
+    for value in raw:
+        try:
+            out.append(value if isinstance(value, uuid.UUID) else uuid.UUID(str(value)))
+        except ValueError:
+            continue
+    return out
+
+
+def stage_discover_job_listings(db: Session, providers: ProviderBundle, task) -> StageResult:
+    from app.models import DiscoveryRun
+    from app.services.job_discovery import discover_jobs_with_provider
+
+    payload = dict(task.payload or {})
+    campaign = _stage_campaign(db, payload)
+    if payload.get("campaign_id") and campaign is None:
+        return StageResult(note="campaign missing")
+    if providers.job_search is None:
+        return StageResult(note="job search provider not configured")
+
+    def _cancelled() -> bool:
+        if not getattr(task, "run_id", None):
+            return False
+        return bool(
+            db.scalar(
+                select(DiscoveryRun.cancel_requested).where(DiscoveryRun.id == task.run_id)
+            )
+        )
+
+    outcome = discover_jobs_with_provider(
+        db,
+        providers.job_search,
+        campaign=campaign,
+        overrides=payload,
+        settings=getattr(providers, "settings", None),
+        cancel_check=_cancelled,
+    )
+    stats = dict(outcome.stats)
+    if outcome.errors:
+        stats["error_details"] = outcome.errors
+    if outcome.blocked:
+        stats["blocked_details"] = outcome.blocked
+    if outcome.new_company_ids:
+        stats["new_companies"] = len(outcome.new_company_ids)
+
+    next_tasks: list[dict[str, Any]] = []
+    if not stats.get("cancelled") and stats.get("queries", 0) > 0:
+        score_payload: dict[str, Any] = {}
+        if campaign is not None:
+            score_payload["campaign_id"] = str(campaign.id)
+        if payload.get("profile_id"):
+            score_payload["profile_id"] = str(payload["profile_id"])
+        next_tasks.append({"stage": "score_jobs", "payload": score_payload})
+
+    enrich_enabled = bool(payload.get("enrich_new_companies"))
+    if campaign is not None and campaign.job_enrichment_enabled:
+        enrich_enabled = True
+    if not stats.get("cancelled") and enrich_enabled and outcome.new_company_ids:
+        cap = int(payload.get("max_enrich_companies") or 20)
+        for company_id in outcome.new_company_ids[: max(0, cap)]:
+            next_tasks.append(
+                {
+                    "stage": "enrich_company",
+                    "company_id": company_id,
+                    "payload": {
+                        **({"campaign_id": str(campaign.id)} if campaign else {}),
+                        "source": "job_board_discovery",
+                    },
+                }
+            )
+    return StageResult(stats=stats, next_tasks=next_tasks, note=outcome.note)
+
+
+def stage_score_jobs(db: Session, providers: ProviderBundle, task) -> StageResult:
+    from app.models import CandidateProfile
+    from app.services.job_discovery import campaign_job_ids
+    from app.services.job_matching import score_active_jobs
+
+    payload = dict(task.payload or {})
+    campaign = _stage_campaign(db, payload)
+    settings = providers.settings if providers is not None else None
+    profiles: list[Any] = []
+    if payload.get("profile_id"):
+        try:
+            profile = db.get(CandidateProfile, uuid.UUID(str(payload["profile_id"])))
+        except ValueError:
+            profile = None
+        if profile is not None:
+            profiles = [profile]
+    if not profiles:
+        profiles = list(
+            db.scalars(
+                select(CandidateProfile).where(CandidateProfile.is_active.is_(True))
+            ).all()
+        )
+    if not profiles:
+        return StageResult(stats={"profiles": 0, "scored": 0}, note="no active candidate profiles")
+
+    job_ids = _payload_job_ids(payload)
+    if job_ids is None and campaign is not None:
+        job_ids = campaign_job_ids(db, campaign.id)
+        if not job_ids:
+            return StageResult(
+                stats={"profiles": len(profiles), "scored": 0},
+                note="campaign has no active jobs to score",
+            )
+    limit = int(payload.get("limit") or 500)
+    llm = None
+    if settings is not None and settings.candidate_llm_enabled and settings.ollama_enabled:
+        from app.providers.llm import OllamaProvider
+
+        llm = OllamaProvider()
+
+    totals = {"scored": 0, "passed": 0, "disqualified": 0}
+    weighted_score = 0.0
+    for profile in profiles:
+        result = score_active_jobs(
+            db,
+            profile,
+            job_ids=job_ids,
+            llm=llm,
+            limit=limit,
+            settings=settings,
+        )
+        for key in totals:
+            totals[key] += int(result.get(key, 0) or 0)
+        weighted_score += float(result.get("avg_score", 0.0) or 0.0) * int(
+            result.get("scored", 0) or 0
+        )
+    scored = totals["scored"]
+    stats = {
+        "profiles": len(profiles),
+        **totals,
+        "avg_score": round(weighted_score / scored, 1) if scored else 0.0,
+    }
+    next_tasks: list[dict[str, Any]] = []
+    if scored:
+        contact_payload: dict[str, Any] = {}
+        if campaign is not None:
+            contact_payload["campaign_id"] = str(campaign.id)
+        if job_ids is not None:
+            contact_payload["job_ids"] = [str(job_id) for job_id in job_ids[:500]]
+        next_tasks.append({"stage": "score_job_contacts", "payload": contact_payload})
+    return StageResult(stats=stats, next_tasks=next_tasks)
+
+
+def stage_score_job_contacts(db: Session, providers: ProviderBundle, task) -> StageResult:
+    from app.services.job_contacts import score_contacts_for_jobs
+    from app.services.job_discovery import campaign_job_ids
+
+    payload = dict(task.payload or {})
+    campaign = _stage_campaign(db, payload)
+    job_ids = _payload_job_ids(payload)
+    if job_ids is None and campaign is not None:
+        job_ids = campaign_job_ids(db, campaign.id)
+        if not job_ids:
+            return StageResult(stats={"jobs": 0, "contacts": 0}, note="no active jobs")
+    limit = payload.get("limit")
+    stats = score_contacts_for_jobs(
+        db,
+        job_ids=job_ids,
+        limit=int(limit) if limit is not None else None,
+        settings=providers.settings if providers is not None else None,
+    )
+    return StageResult(stats=stats)
+
+
+def stage_expire_jobs(db: Session, providers: ProviderBundle, task) -> StageResult:
+    from app.services.applications import expire_applications_for_inactive_jobs
+    from app.services.jobs import expire_stale_jobs
+
+    payload = dict(task.payload or {})
+    freshness = payload.get("freshness_days")
+    stats = expire_stale_jobs(
+        db, freshness_days=int(freshness) if freshness is not None else None
+    )
+    stats["expired_applications"] = expire_applications_for_inactive_jobs(db)
+    return StageResult(stats=stats)
+
+
+# ---------------------------------------------------------------------------
 # Registry
 # ---------------------------------------------------------------------------
 
@@ -1310,6 +1513,10 @@ STAGES: dict[str, Callable[[Session, ProviderBundle, Any], StageResult]] = {
     "discover_companies": stage_discover_companies,
     "enrich_company": stage_enrich_company,
     "discover_jobs": stage_discover_jobs,
+    "discover_job_listings": stage_discover_job_listings,
+    "score_jobs": stage_score_jobs,
+    "score_job_contacts": stage_score_job_contacts,
+    "expire_jobs": stage_expire_jobs,
     "discover_people": stage_discover_people,
     "enrich_contacts": stage_enrich_contacts,
     "verify_contacts": stage_verify_contacts,

@@ -16,6 +16,7 @@ Example client config::
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
@@ -27,6 +28,7 @@ from app.api.routes import (
     _provider_status,
     approved_records,
 )
+from app.config import get_settings
 from app.db import SessionLocal
 from app.enums import ContactClassification, OutreachStatus, ReviewStatus
 from app.models import (
@@ -394,6 +396,556 @@ def classification_legend() -> dict[str, str]:
         ContactClassification.INVALID.value: "Rejected by a verification check",
         ContactClassification.UNAVAILABLE.value: "No contact method available",
     }
+
+
+# ---------------------------------------------------------------------------
+# Jobs, matching, job contacts, application tracking and job discovery tools
+# ---------------------------------------------------------------------------
+
+
+def _uuid_or_none(value: str | None) -> uuid.UUID | None:
+    if not value:
+        return None
+    try:
+        return uuid.UUID(str(value))
+    except ValueError:
+        return None
+
+
+def _parse_dt(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _approval_error(action: str) -> dict[str, Any]:
+    return {
+        "error": f"{action} requires explicit approval: call again with approved=true",
+        "approval_required": True,
+    }
+
+
+def _run_payload(db: Any, run: Any) -> dict[str, Any]:
+    from app.models import DiscoveryTask
+
+    payload: dict[str, Any] = {
+        "run_id": str(run.id),
+        "status": run.status,
+        "stage": run.stage,
+        "campaign_id": str(run.campaign_id) if run.campaign_id else None,
+        "triggered_by": run.triggered_by,
+        "cancel_requested": run.cancel_requested,
+        "stats": run.stats,
+        "error": run.error,
+        "started_at": run.started_at.isoformat() if run.started_at else None,
+        "finished_at": run.finished_at.isoformat() if run.finished_at else None,
+        "created_at": run.created_at.isoformat() if run.created_at else None,
+    }
+    tasks = db.scalars(
+        select(DiscoveryTask)
+        .where(DiscoveryTask.run_id == run.id)
+        .order_by(DiscoveryTask.created_at)
+    ).all()
+    payload["tasks"] = [
+        {
+            "id": str(task.id),
+            "stage": task.stage,
+            "status": task.status,
+            "attempts": task.attempts,
+            "max_attempts": task.max_attempts,
+            "error": task.error,
+            "result": task.result,
+            "available_at": task.available_at.isoformat() if task.available_at else None,
+            "finished_at": task.finished_at.isoformat() if task.finished_at else None,
+        }
+        for task in tasks
+    ]
+    return payload
+
+
+@mcp.tool()
+def search_jobs(
+    query: str = "",
+    company: str = "",
+    city: str = "",
+    provider: str = "",
+    board: str = "",
+    min_score: float = 0.0,
+    active_only: bool = True,
+    limit: int = 25,
+    offset: int = 0,
+) -> dict[str, Any]:
+    """Search stored job listings by text, company, city, board or score."""
+    from app.services.job_presenter import job_base_payload, search_job_openings
+
+    db = SessionLocal()
+    try:
+        rows, total = search_job_openings(
+            db,
+            query=query,
+            company=company,
+            city=city,
+            provider=provider,
+            board=board,
+            min_score=min_score or None,
+            active=True if active_only else None,
+            limit=min(max(1, limit), 200),
+            offset=max(0, offset),
+        )
+        return {
+            "count": len(rows),
+            "total": total,
+            "jobs": [
+                job_base_payload(db, job, company_obj) for job, company_obj in rows
+            ],
+        }
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def list_jobs(
+    provider: str = "",
+    board: str = "",
+    company: str = "",
+    city: str = "",
+    min_score: float = 0.0,
+    include_inactive: bool = False,
+    profile_id: str = "",
+    limit: int = 25,
+    offset: int = 0,
+) -> dict[str, Any]:
+    """List jobs with structured filters; optionally minimum match for a profile."""
+    from app.services.job_presenter import job_base_payload, search_job_openings
+
+    db = SessionLocal()
+    try:
+        pid = None
+        if profile_id:
+            pid = _uuid_or_none(profile_id)
+            if pid is None:
+                return {"error": "profile_id must be a UUID"}
+        rows, total = search_job_openings(
+            db,
+            company=company,
+            city=city,
+            provider=provider,
+            board=board,
+            min_score=min_score or None,
+            active=None if include_inactive else True,
+            profile_id=pid,
+            limit=min(max(1, limit), 200),
+            offset=max(0, offset),
+        )
+        return {
+            "count": len(rows),
+            "total": total,
+            "include_inactive": include_inactive,
+            "jobs": [job_base_payload(db, job, company_obj) for job, company_obj in rows],
+        }
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def get_job(job_id: str) -> dict[str, Any]:
+    """Fetch one job with sources, matches, contacts and applications."""
+    from app.models import JobOpening
+    from app.services.job_presenter import job_detail_payload
+
+    db = SessionLocal()
+    try:
+        jid = _uuid_or_none(job_id)
+        job = db.get(JobOpening, jid) if jid else None
+        if job is None:
+            return {"error": "job not found"}
+        return job_detail_payload(db, job)
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def get_job_matches(job_id: str, profile_id: str = "") -> dict[str, Any]:
+    """Return deterministic match scores, reasons, missing skills and CV advice."""
+    from app.models import JobOpening
+    from app.services.job_presenter import job_matches_payload
+
+    db = SessionLocal()
+    try:
+        jid = _uuid_or_none(job_id)
+        job = db.get(JobOpening, jid) if jid else None
+        if job is None:
+            return {"error": "job not found"}
+        pid = None
+        if profile_id:
+            pid = _uuid_or_none(profile_id)
+            if pid is None:
+                return {"error": "profile_id must be a UUID"}
+        matches = job_matches_payload(db, job, profile_id=pid)
+        return {"job_id": str(job.id), "count": len(matches), "matches": matches}
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def get_job_contacts(job_id: str, role: str = "") -> dict[str, Any]:
+    """Ranked hiring contacts for a job. Only approved exportable emails appear."""
+    from app.models import JobOpening
+    from app.services.job_presenter import job_contacts_payload
+
+    db = SessionLocal()
+    try:
+        jid = _uuid_or_none(job_id)
+        job = db.get(JobOpening, jid) if jid else None
+        if job is None:
+            return {"error": "job not found"}
+        roles = {role.strip()} if role.strip() else None
+        contacts = job_contacts_payload(db, job, roles=roles)
+        return {"job_id": str(job.id), "count": len(contacts), "contacts": contacts}
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def start_job_discovery(
+    campaign_id: str = "",
+    search_terms: list[str] | None = None,
+    locations: list[str] | None = None,
+    sites: list[str] | None = None,
+    results_per_query: int = 0,
+    wait: bool = False,
+    approved: bool = False,
+) -> dict[str, Any]:
+    """Start robots-gated job board discovery for a campaign or ad-hoc query.
+
+    Consequential (outbound job board requests): requires ``approved=true``.
+    """
+    from app.models import Campaign
+
+    if approved is not True:
+        return _approval_error("start_job_discovery")
+    db = SessionLocal()
+    try:
+        cid = None
+        if campaign_id:
+            cid = _uuid_or_none(campaign_id)
+            if cid is None:
+                return {"error": "campaign_id must be a UUID"}
+            if db.get(Campaign, cid) is None:
+                return {"error": "campaign not found"}
+        if cid is None and not (search_terms and any(str(t).strip() for t in search_terms)):
+            return {"error": "provide campaign_id or non-empty search_terms"}
+        payload: dict[str, Any] = {}
+        if search_terms:
+            payload["search_terms"] = [str(t) for t in search_terms if str(t).strip()]
+        if locations:
+            payload["locations"] = [str(item) for item in locations if str(item).strip()]
+        if sites:
+            payload["sites"] = [str(item) for item in sites if str(item).strip()]
+        if results_per_query:
+            payload["results_per_query"] = int(results_per_query)
+        run = create_run(
+            db,
+            campaign_id=cid,
+            start_stage="discover_job_listings",
+            payload=payload,
+            triggered_by="mcp",
+        )
+        db.commit()
+        db.refresh(run)
+        if wait:
+            run = execute_run_sync(db, run.id)
+            db.refresh(run)
+        return _run_payload(db, run)
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def get_discovery_status(run_id: str = "", limit: int = 10) -> dict[str, Any]:
+    """Status of a discovery run (with tasks) or recent runs and campaigns."""
+    from app.models import Campaign, DiscoveryRun
+
+    db = SessionLocal()
+    try:
+        if run_id:
+            rid = _uuid_or_none(run_id)
+            run = db.get(DiscoveryRun, rid) if rid else None
+            if run is None:
+                return {"error": "run not found"}
+            return _run_payload(db, run)
+        runs = db.scalars(
+            select(DiscoveryRun).order_by(DiscoveryRun.created_at.desc()).limit(min(limit, 50))
+        ).all()
+        campaigns = db.scalars(
+            select(Campaign).order_by(Campaign.created_at.desc()).limit(50)
+        ).all()
+        from app.services.automation import last_maintenance_summary
+
+        return {
+            "runs": [_run_payload(db, run) for run in runs],
+            "campaigns": [
+                {
+                    "id": str(campaign.id),
+                    "name": campaign.name,
+                    "status": campaign.status,
+                    "discovery_frequency": campaign.discovery_frequency,
+                    "last_run_at": campaign.last_run_at.isoformat()
+                    if campaign.last_run_at
+                    else None,
+                    "next_run_at": campaign.next_run_at.isoformat()
+                    if campaign.next_run_at
+                    else None,
+                    "job_boards": campaign.job_boards,
+                    "job_search_terms": campaign.job_search_terms,
+                }
+                for campaign in campaigns
+            ],
+            "maintenance": last_maintenance_summary(db),
+        }
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def enrich_job_company(job_id: str, wait: bool = False, approved: bool = False) -> dict[str, Any]:
+    """Start company enrichment/people discovery for the job's company.
+
+    Consequential (outbound requests): requires ``approved=true``.
+    """
+    if approved is not True:
+        return _approval_error("enrich_job_company")
+    from app.models import Company, JobOpening
+
+    db = SessionLocal()
+    try:
+        jid = _uuid_or_none(job_id)
+        job = db.get(JobOpening, jid) if jid else None
+        if job is None:
+            return {"error": "job not found"}
+        company = db.get(Company, job.company_id)
+        if company is None:
+            return {"error": "company not found"}
+        run = create_run(db, company_id=company.id, triggered_by="mcp")
+        db.commit()
+        db.refresh(run)
+        if wait:
+            run = execute_run_sync(db, run.id)
+            db.refresh(run)
+        payload = _run_payload(db, run)
+        payload["company"] = {"id": str(company.id), "name": company.name, "domain": company.domain}
+        return payload
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def find_job_hiring_managers(job_id: str) -> dict[str, Any]:
+    """Hiring-manager, recruiter and agency contacts ranked for one job."""
+    from app.enums import JobContactRole
+    from app.models import JobOpening
+    from app.services.job_presenter import job_contacts_payload
+
+    db = SessionLocal()
+    try:
+        jid = _uuid_or_none(job_id)
+        job = db.get(JobOpening, jid) if jid else None
+        if job is None:
+            return {"error": "job not found"}
+        contacts = job_contacts_payload(db, job)
+        managers = [
+            c for c in contacts if c["role_type"] == JobContactRole.HIRING_MANAGER.value
+        ]
+        internal = [
+            c for c in contacts if c["role_type"] == JobContactRole.INTERNAL_RECRUITER.value
+        ]
+        agency = [
+            c for c in contacts if c["role_type"] == JobContactRole.AGENCY_RECRUITER.value
+        ]
+        return {
+            "job_id": str(job.id),
+            "job_title": job.title,
+            "hiring_managers": managers,
+            "internal_recruiters": internal,
+            "agency_recruiters": agency,
+            "notes": "Contacts are suggestions until reviewed and approved for outreach.",
+        }
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def get_application_history(application_id: str = "", job_id: str = "") -> dict[str, Any]:
+    """Full application record with append-only events and logged contacts."""
+    from app.models import JobApplication
+    from app.services.job_presenter import application_payload
+
+    db = SessionLocal()
+    try:
+        app: JobApplication | None = None
+        if application_id:
+            aid = _uuid_or_none(application_id)
+            app = db.get(JobApplication, aid) if aid else None
+            if app is None:
+                return {"error": "application not found"}
+        elif job_id:
+            jid = _uuid_or_none(job_id)
+            if jid is None:
+                return {"error": "job_id must be a UUID"}
+            app = db.scalar(select(JobApplication).where(JobApplication.job_id == jid))
+            if app is None:
+                return {"error": "application not found for job"}
+        else:
+            return {"error": "provide application_id or job_id"}
+        return application_payload(db, app, include_history=True)
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def list_pending_followups(limit: int = 50) -> dict[str, Any]:
+    """Applications with a due follow-up or a follow_up_required status."""
+    from app.services.applications import list_pending_followups as service_followups
+    from app.services.job_presenter import application_payload
+
+    db = SessionLocal()
+    try:
+        rows = service_followups(db, limit=min(max(1, limit), 200))
+        return {
+            "count": len(rows),
+            "followups": [application_payload(db, app) for app in rows],
+        }
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def update_application_status(
+    application_id: str,
+    status: str,
+    note: str = "",
+    follow_up_at: str = "",
+    interview_at: str = "",
+    approved: bool = False,
+) -> dict[str, Any]:
+    """Transition an existing application status (validated, append-only event).
+
+    Consequential (mutates the application lifecycle): requires ``approved=true``.
+    """
+    if approved is not True:
+        return _approval_error("update_application_status")
+    from app.models import JobApplication
+    from app.services.applications import (
+        ApplicationError,
+        InvalidTransitionError,
+        transition_application,
+    )
+    from app.services.job_presenter import application_payload
+
+    db = SessionLocal()
+    try:
+        aid = _uuid_or_none(application_id)
+        app = db.get(JobApplication, aid) if aid else None
+        if app is None:
+            return {"error": "application not found"}
+        kwargs: dict[str, Any] = {}
+        if follow_up_at:
+            parsed = _parse_dt(follow_up_at)
+            if parsed is None:
+                return {"error": "follow_up_at must be an ISO datetime"}
+            kwargs["follow_up_at"] = parsed
+        if interview_at:
+            parsed = _parse_dt(interview_at)
+            if parsed is None:
+                return {"error": "interview_at must be an ISO datetime"}
+            kwargs["interview_at"] = parsed
+        try:
+            transition_application(
+                db,
+                app,
+                status,
+                note=note or None,
+                created_by="mcp",
+                **kwargs,
+            )
+        except InvalidTransitionError as exc:
+            db.rollback()
+            return {"error": str(exc), "error_type": "invalid_transition"}
+        except ApplicationError as exc:
+            db.rollback()
+            return {"error": str(exc), "error_type": "application_error"}
+        db.commit()
+        db.refresh(app)
+        return application_payload(db, app, include_history=True)
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def export_shortlisted_jobs(
+    profile_id: str = "",
+    statuses: list[str] | None = None,
+    approved: bool = False,
+) -> dict[str, Any]:
+    """Export shortlisted jobs with approved, exportable contacts only.
+
+    Consequential (exports contact data): requires ``approved=true``.
+    """
+    if approved is not True:
+        return _approval_error("export_shortlisted_jobs")
+    from app.services.applications import shortlisted_export
+
+    db = SessionLocal()
+    try:
+        pid = None
+        if profile_id:
+            pid = _uuid_or_none(profile_id)
+            if pid is None:
+                return {"error": "profile_id must be a UUID"}
+        records = shortlisted_export(
+            db,
+            profile_id=pid,
+            statuses=set(statuses) if statuses else None,
+        )
+        return {"approved_only": True, "count": len(records), "records": records}
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def get_provider_health() -> dict[str, Any]:
+    """Provider health, enabled flags, 24h request counts and job board stats."""
+    from app.models import ProviderUsage
+
+    db = SessionLocal()
+    try:
+        settings = get_settings()
+        since = datetime.now(UTC) - timedelta(hours=24)
+        operation_rows = db.execute(
+            select(
+                ProviderUsage.provider,
+                ProviderUsage.operation,
+                func.count(ProviderUsage.id),
+            )
+            .where(ProviderUsage.provider == "jobspy", ProviderUsage.created_at >= since)
+            .group_by(ProviderUsage.provider, ProviderUsage.operation)
+        ).all()
+        jobspy_usage = {operation: int(count) for _, operation, count in operation_rows}
+        return {
+            "providers": [p.model_dump() for p in _provider_status(db)],
+            "jobspy": {
+                "enabled": bool(settings.jobspy_enabled),
+                "sites": settings.jobspy_sites,
+                "respect_robots_txt": bool(settings.respect_robots_txt),
+                "usage_24h_by_operation": jobspy_usage,
+            },
+        }
+    finally:
+        db.close()
 
 
 if __name__ == "__main__":

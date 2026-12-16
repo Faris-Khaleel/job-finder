@@ -17,10 +17,23 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, require_api_key
 from app.api.schemas import (
+    ApplicationContactCreate,
+    ApplicationContactOut,
+    ApplicationContactUpdate,
+    ApplicationCreate,
+    ApplicationDetailOut,
+    ApplicationOut,
+    ApplicationUpdate,
     CampaignContactOut,
     CampaignCreate,
     CampaignOut,
     CampaignUpdate,
+    CandidateCVCreate,
+    CandidateCVOut,
+    CandidateCVUpdate,
+    CandidateProfileCreate,
+    CandidateProfileOut,
+    CandidateProfileUpdate,
     CompanyCreate,
     CompanyDetail,
     CompanyOut,
@@ -30,7 +43,12 @@ from app.api.schemas import (
     ExportContact,
     ExportRecord,
     HealthOut,
+    JobDetailOut,
+    JobListOut,
+    JobMatchOut,
     JobOut,
+    JobScoreRequest,
+    MaintenanceOut,
     OverviewOut,
     PersonDetail,
     PersonOut,
@@ -47,17 +65,28 @@ from app.api.schemas import (
     TaskOut,
 )
 from app.config import get_settings
-from app.enums import CLASSIFICATION_RANK, ContactClassification, OutreachStatus, ReviewStatus
+from app.enums import (
+    CLASSIFICATION_RANK,
+    ApplicationStatus,
+    ContactClassification,
+    OutreachStatus,
+    ReviewStatus,
+)
 from app.models import (
+    ApplicationContact,
     AppSetting,
     Campaign,
     CampaignContact,
+    CandidateCV,
+    CandidateProfile,
     Company,
     ContactMethod,
     ContactVerification,
     DiscoveryRun,
     EmploymentHistory,
     Evidence,
+    JobApplication,
+    JobMatch,
     JobOpening,
     Person,
     ProfessionalProfile,
@@ -337,6 +366,65 @@ def overview(db: Session = Depends(get_db)) -> OverviewOut:
         or 0
     )
     jobs = db.scalar(select(func.count(JobOpening.id)).where(JobOpening.is_active.is_(True))) or 0
+    jobs_total = db.scalar(select(func.count(JobOpening.id))) or 0
+    jobs_scored = (
+        db.scalar(
+            select(func.count(func.distinct(JobMatch.job_id)))
+            .join(JobOpening, JobOpening.id == JobMatch.job_id)
+            .where(JobOpening.is_active.is_(True))
+        )
+        or 0
+    )
+    settings = get_settings()
+    jobs_high_match = (
+        db.scalar(
+            select(func.count(JobOpening.id)).where(
+                JobOpening.is_active.is_(True),
+                JobOpening.relevance_score >= settings.candidate_match_threshold,
+            )
+        )
+        or 0
+    )
+    provider_rows = db.execute(
+        select(JobOpening.provider, func.count(JobOpening.id))
+        .where(JobOpening.is_active.is_(True))
+        .group_by(JobOpening.provider)
+    ).all()
+    jobs_by_provider = {
+        (provider or "direct/ats"): int(count) for provider, count in provider_rows
+    }
+    candidate_profiles = db.scalar(select(func.count(CandidateProfile.id))) or 0
+    applications = db.scalar(select(func.count(JobApplication.id))) or 0
+    active_application_statuses = [
+        status.value
+        for status in ApplicationStatus
+        if status
+        not in {
+            ApplicationStatus.NOT_RELEVANT,
+            ApplicationStatus.REJECTED,
+            ApplicationStatus.CLOSED,
+            ApplicationStatus.EXPIRED,
+        }
+    ]
+    applications_active = (
+        db.scalar(
+            select(func.count(JobApplication.id)).where(
+                JobApplication.status.in_(active_application_statuses)
+            )
+        )
+        or 0
+    )
+    shortlisted_jobs = (
+        db.scalar(
+            select(func.count(JobApplication.id)).where(
+                JobApplication.status == ApplicationStatus.SHORTLISTED.value
+            )
+        )
+        or 0
+    )
+    from app.services.applications import list_pending_followups
+
+    followups_due = len(list_pending_followups(db, limit=1000))
     from app.models import DiscoveryRun
 
     active_runs = (
@@ -400,6 +488,15 @@ def overview(db: Session = Depends(get_db)) -> OverviewOut:
         contacts=contacts,
         contacts_verified=verified,
         jobs=jobs,
+        jobs_total=jobs_total,
+        jobs_scored=jobs_scored,
+        jobs_high_match=jobs_high_match,
+        jobs_by_provider=jobs_by_provider,
+        candidate_profiles=candidate_profiles,
+        applications=applications,
+        applications_active=applications_active,
+        followups_due=followups_due,
+        shortlisted_jobs=shortlisted_jobs,
         active_runs=active_runs,
         campaigns=campaigns,
         email_classifications=email_classifications,
@@ -759,6 +856,500 @@ def suppress_person(
 
 
 # ---------------------------------------------------------------------------
+# jobs, candidate matching and applications
+# ---------------------------------------------------------------------------
+
+
+def _job_or_404(db: Session, job_id: uuid.UUID) -> JobOpening:
+    job = db.get(JobOpening, job_id)
+    if job is None:
+        raise HTTPException(404, "job not found")
+    return job
+
+
+@protected.get("/jobs", response_model=JobListOut)
+def list_jobs(
+    q: str = Query(""),
+    query: str = Query(""),
+    company: str = Query(""),
+    city: str = Query(""),
+    provider: str = Query(""),
+    board: str = Query(""),
+    workplace_type: str = Query(""),
+    min_score: float | None = Query(default=None, ge=0, le=100),
+    active: bool | None = Query(default=True),
+    profile_id: uuid.UUID | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> JobListOut:
+    from app.services.job_presenter import job_base_payload, search_job_openings
+
+    rows, total = search_job_openings(
+        db,
+        query=q or query,
+        company=company,
+        city=city,
+        provider=provider,
+        board=board,
+        workplace_type=workplace_type,
+        min_score=min_score,
+        active=active,
+        profile_id=profile_id,
+        limit=limit,
+        offset=offset,
+    )
+    return JobListOut(
+        items=[job_base_payload(db, job, company_row) for job, company_row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@protected.get("/jobs/{job_id}", response_model=JobDetailOut)
+def get_job(job_id: uuid.UUID, db: Session = Depends(get_db)) -> dict[str, Any]:
+    from app.services.job_presenter import job_detail_payload
+
+    job = _job_or_404(db, job_id)
+    return job_detail_payload(db, job)
+
+
+@protected.get("/jobs/{job_id}/matches", response_model=list[JobMatchOut])
+def get_job_matches(
+    job_id: uuid.UUID,
+    profile_id: uuid.UUID | None = None,
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    from app.services.job_presenter import job_matches_payload
+
+    job = _job_or_404(db, job_id)
+    return job_matches_payload(db, job, profile_id=profile_id)
+
+
+@protected.post("/jobs/{job_id}/score", response_model=list[JobMatchOut])
+def score_job(
+    job_id: uuid.UUID,
+    payload: JobScoreRequest | None = None,
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    from app.services.job_matching import score_job_for_profiles
+    from app.services.job_presenter import job_matches_payload
+
+    job = _job_or_404(db, job_id)
+    profiles: list[CandidateProfile] | None = None
+    if payload and payload.profile_id:
+        profile = db.get(CandidateProfile, payload.profile_id)
+        if profile is None:
+            raise HTTPException(404, "candidate profile not found")
+        profiles = [profile]
+    score_job_for_profiles(db, job, profiles)
+    db.commit()
+    return job_matches_payload(db, job)
+
+
+@protected.get("/jobs/{job_id}/contacts", response_model=list[dict[str, Any]])
+def get_job_contacts(
+    job_id: uuid.UUID,
+    role: str = Query(""),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    from app.services.job_presenter import job_contacts_payload
+
+    job = _job_or_404(db, job_id)
+    roles = {role} if role else None
+    return job_contacts_payload(db, job, roles=roles)
+
+
+@protected.post("/jobs/{job_id}/contacts/score", response_model=list[dict[str, Any]])
+def score_job_contact_rows(job_id: uuid.UUID, db: Session = Depends(get_db)) -> list[dict]:
+    from app.services.job_contacts import score_job_contacts
+    from app.services.job_presenter import job_contacts_payload
+
+    job = _job_or_404(db, job_id)
+    score_job_contacts(db, job)
+    db.commit()
+    return job_contacts_payload(db, job)
+
+
+@protected.get("/candidate-profiles", response_model=list[CandidateProfileOut])
+def list_candidate_profiles(db: Session = Depends(get_db)) -> list[CandidateProfile]:
+    return list(db.scalars(select(CandidateProfile).order_by(CandidateProfile.name)).all())
+
+
+@protected.post("/candidate-profiles", response_model=CandidateProfileOut, status_code=201)
+def create_candidate_profile(
+    payload: CandidateProfileCreate, db: Session = Depends(get_db)
+) -> CandidateProfile:
+    if db.scalar(select(CandidateProfile).where(CandidateProfile.name == payload.name)):
+        raise HTTPException(409, "candidate profile name already exists")
+    profile = CandidateProfile(**payload.model_dump())
+    db.add(profile)
+    db.commit()
+    db.refresh(profile)
+    return profile
+
+
+@protected.get("/candidate-profiles/{profile_id}", response_model=CandidateProfileOut)
+def get_candidate_profile(
+    profile_id: uuid.UUID, db: Session = Depends(get_db)
+) -> CandidateProfile:
+    profile = db.get(CandidateProfile, profile_id)
+    if profile is None:
+        raise HTTPException(404, "candidate profile not found")
+    return profile
+
+
+@protected.patch("/candidate-profiles/{profile_id}", response_model=CandidateProfileOut)
+def update_candidate_profile(
+    profile_id: uuid.UUID,
+    payload: CandidateProfileUpdate,
+    db: Session = Depends(get_db),
+) -> CandidateProfile:
+    profile = db.get(CandidateProfile, profile_id)
+    if profile is None:
+        raise HTTPException(404, "candidate profile not found")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(profile, field, value)
+    db.commit()
+    db.refresh(profile)
+    return profile
+
+
+@protected.post(
+    "/candidate-profiles/{profile_id}/cvs", response_model=CandidateCVOut, status_code=201
+)
+def create_candidate_cv(
+    profile_id: uuid.UUID,
+    payload: CandidateCVCreate,
+    db: Session = Depends(get_db),
+) -> CandidateCV:
+    profile = db.get(CandidateProfile, profile_id)
+    if profile is None:
+        raise HTTPException(404, "candidate profile not found")
+    if db.scalar(
+        select(CandidateCV).where(
+            CandidateCV.profile_id == profile_id, CandidateCV.name == payload.name
+        )
+    ):
+        raise HTTPException(409, "CV name already exists for this profile")
+    if payload.is_default:
+        for existing in db.scalars(
+            select(CandidateCV).where(CandidateCV.profile_id == profile_id)
+        ).all():
+            existing.is_default = False
+    cv = CandidateCV(profile_id=profile_id, **payload.model_dump())
+    db.add(cv)
+    db.commit()
+    db.refresh(cv)
+    return cv
+
+
+@protected.patch("/candidate-cvs/{cv_id}", response_model=CandidateCVOut)
+def update_candidate_cv(
+    cv_id: uuid.UUID, payload: CandidateCVUpdate, db: Session = Depends(get_db)
+) -> CandidateCV:
+    cv = db.get(CandidateCV, cv_id)
+    if cv is None:
+        raise HTTPException(404, "CV not found")
+    changes = payload.model_dump(exclude_unset=True)
+    if changes.get("is_default"):
+        for existing in db.scalars(
+            select(CandidateCV).where(
+                CandidateCV.profile_id == cv.profile_id, CandidateCV.id != cv.id
+            )
+        ).all():
+            existing.is_default = False
+    for field, value in changes.items():
+        setattr(cv, field, value)
+    db.commit()
+    db.refresh(cv)
+    return cv
+
+
+def _application_payloads(rows: list[JobApplication], db: Session) -> list[dict[str, Any]]:
+    from app.services.job_presenter import application_payload
+
+    return [application_payload(db, app) for app in rows]
+
+
+@protected.get("/applications", response_model=list[ApplicationOut])
+def list_applications(
+    status: str = Query(""),
+    job_id: uuid.UUID | None = None,
+    profile_id: uuid.UUID | None = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
+    stmt = select(JobApplication)
+    if status:
+        stmt = stmt.where(JobApplication.status == status.strip().lower())
+    if job_id:
+        stmt = stmt.where(JobApplication.job_id == job_id)
+    if profile_id:
+        stmt = stmt.where(JobApplication.profile_id == profile_id)
+    rows = list(
+        db.scalars(
+            stmt.order_by(JobApplication.updated_at.desc()).limit(limit).offset(offset)
+        ).all()
+    )
+    return _application_payloads(rows, db)
+
+
+@protected.get("/applications/followups", response_model=list[ApplicationOut])
+def list_application_followups(
+    limit: int = Query(default=100, ge=1, le=500), db: Session = Depends(get_db)
+) -> list[dict[str, Any]]:
+    from app.services.applications import list_pending_followups
+
+    rows = list_pending_followups(db, limit=limit)
+    return _application_payloads(rows, db)
+
+
+@protected.get("/applications/export")
+def export_shortlisted_applications(
+    profile_id: uuid.UUID | None = None,
+    statuses: str = Query(""),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.services.applications import shortlisted_export
+
+    status_set = {item.strip() for item in statuses.split(",") if item.strip()} or None
+    records = shortlisted_export(db, profile_id=profile_id, statuses=status_set)
+    return {"approved_only": True, "count": len(records), "records": records}
+
+
+@protected.post("/applications", response_model=ApplicationDetailOut, status_code=201)
+def create_application_route(
+    payload: ApplicationCreate, db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    from app.services.applications import (
+        ApplicationError,
+        ApplicationStatusError,
+        DuplicateApplicationError,
+        create_application,
+    )
+    from app.services.job_presenter import application_payload
+
+    job = db.get(JobOpening, payload.job_id)
+    if job is None:
+        raise HTTPException(404, "job not found")
+    if payload.profile_id and not db.get(CandidateProfile, payload.profile_id):
+        raise HTTPException(404, "candidate profile not found")
+    try:
+        app = create_application(
+            db,
+            job=job,
+            profile_id=payload.profile_id,
+            cv=payload.cv_id,
+            status=payload.status,
+            notes=payload.notes,
+            follow_up_at=payload.follow_up_at,
+            applied_at=payload.applied_at,
+            interview_at=payload.interview_at,
+            created_by="api",
+        )
+    except DuplicateApplicationError as exc:
+        db.rollback()
+        raise HTTPException(409, str(exc)) from exc
+    except ApplicationStatusError as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc)) from exc
+    except ApplicationError as exc:
+        db.rollback()
+        raise HTTPException(400, str(exc)) from exc
+    db.commit()
+    db.refresh(app)
+    return application_payload(db, app, include_history=True)
+
+
+@protected.get("/applications/contacts/{contact_id}", response_model=ApplicationContactOut)
+def get_application_contact(
+    contact_id: uuid.UUID, db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    from app.services.job_presenter import application_contact_payload
+
+    contact = db.get(ApplicationContact, contact_id)
+    if contact is None:
+        raise HTTPException(404, "application contact not found")
+    return application_contact_payload(contact, db.get(Person, contact.person_id))
+
+
+@protected.patch("/applications/contacts/{contact_id}", response_model=ApplicationContactOut)
+def update_application_contact_route(
+    contact_id: uuid.UUID,
+    payload: ApplicationContactUpdate,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.services.applications import (
+        ApplicationError,
+        InvalidTransitionError,
+        OutreachNotAllowedError,
+        update_application_contact,
+    )
+    from app.services.job_presenter import application_contact_payload
+
+    contact = db.get(ApplicationContact, contact_id)
+    if contact is None:
+        raise HTTPException(404, "application contact not found")
+    kwargs: dict[str, Any] = {}
+    changes = payload.model_dump(exclude_unset=True)
+    if "notes" in changes:
+        kwargs["notes"] = changes["notes"]
+    if "follow_up_at" in changes:
+        kwargs["follow_up_at"] = changes["follow_up_at"]
+    try:
+        updated = update_application_contact(
+            db, contact, payload.status, created_by="api", **kwargs
+        )
+    except InvalidTransitionError as exc:
+        db.rollback()
+        raise HTTPException(409, str(exc)) from exc
+    except OutreachNotAllowedError as exc:
+        db.rollback()
+        raise HTTPException(403, str(exc)) from exc
+    except ApplicationError as exc:
+        db.rollback()
+        raise HTTPException(400, str(exc)) from exc
+    db.commit()
+    db.refresh(updated)
+    return application_contact_payload(updated, db.get(Person, updated.person_id))
+
+
+@protected.get("/applications/{application_id}", response_model=ApplicationDetailOut)
+def get_application(application_id: uuid.UUID, db: Session = Depends(get_db)) -> dict[str, Any]:
+    from app.services.job_presenter import application_payload
+
+    app = db.get(JobApplication, application_id)
+    if app is None:
+        raise HTTPException(404, "application not found")
+    return application_payload(db, app, include_history=True)
+
+
+@protected.patch("/applications/{application_id}", response_model=ApplicationDetailOut)
+def update_application_route(
+    application_id: uuid.UUID,
+    payload: ApplicationUpdate,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.services.applications import (
+        ApplicationError,
+        ApplicationStatusError,
+        InvalidTransitionError,
+        transition_application,
+        update_application,
+    )
+    from app.services.job_presenter import application_payload
+
+    app = db.get(JobApplication, application_id)
+    if app is None:
+        raise HTTPException(404, "application not found")
+    changes = payload.model_dump(exclude_unset=True)
+    try:
+        if "status" in changes and changes["status"] is not None:
+            status = changes.pop("status")
+            transition_kwargs: dict[str, Any] = {}
+            for key in ("follow_up_at", "interview_at", "cv_id"):
+                if key in changes:
+                    value = changes.pop(key)
+                    transition_kwargs["cv" if key == "cv_id" else key] = value
+            note = changes.pop("note", None)
+            transition_application(
+                db,
+                app,
+                status,
+                note=note,
+                created_by="api",
+                **transition_kwargs,
+            )
+        update_kwargs: dict[str, Any] = {}
+        if "notes" in changes:
+            update_kwargs["notes"] = changes["notes"]
+        if "follow_up_at" in changes:
+            update_kwargs["follow_up_at"] = changes["follow_up_at"]
+        if "cv_id" in changes:
+            update_kwargs["cv"] = changes["cv_id"]
+        if "note" in changes:
+            update_kwargs["note"] = changes["note"]
+        if update_kwargs:
+            update_application(db, app, created_by="api", **update_kwargs)
+    except ApplicationStatusError as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc)) from exc
+    except InvalidTransitionError as exc:
+        db.rollback()
+        raise HTTPException(409, str(exc)) from exc
+    except ApplicationError as exc:
+        db.rollback()
+        raise HTTPException(400, str(exc)) from exc
+    db.commit()
+    db.refresh(app)
+    return application_payload(db, app, include_history=True)
+
+
+@protected.post(
+    "/applications/{application_id}/contacts",
+    response_model=ApplicationContactOut,
+    status_code=201,
+)
+def create_application_contact_route(
+    application_id: uuid.UUID,
+    payload: ApplicationContactCreate,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.services.applications import (
+        ApplicationError,
+        DuplicateOutreachError,
+        OutreachNotAllowedError,
+        record_application_contact,
+    )
+    from app.services.job_presenter import application_contact_payload
+
+    app = db.get(JobApplication, application_id)
+    if app is None:
+        raise HTTPException(404, "application not found")
+    person = db.get(Person, payload.person_id)
+    if person is None:
+        raise HTTPException(404, "person not found")
+    try:
+        contact = record_application_contact(
+            db,
+            app,
+            person,
+            channel=payload.channel,
+            contact_method=payload.contact_method_id,
+            status=payload.status,
+            notes=payload.notes,
+            draft_text=payload.draft_text,
+            job_contact=payload.job_contact_id,
+            follow_up_at=payload.follow_up_at,
+            created_by="api",
+        )
+    except DuplicateOutreachError as exc:
+        db.rollback()
+        raise HTTPException(409, str(exc)) from exc
+    except OutreachNotAllowedError as exc:
+        db.rollback()
+        raise HTTPException(403, str(exc)) from exc
+    except ApplicationError as exc:
+        db.rollback()
+        raise HTTPException(400, str(exc)) from exc
+    db.commit()
+    db.refresh(contact)
+    return application_contact_payload(contact, person)
+
+
+@protected.post("/maintenance", response_model=MaintenanceOut)
+def run_maintenance_route(db: Session = Depends(get_db)) -> dict[str, Any]:
+    from app.services.automation import run_maintenance
+
+    summary = run_maintenance(db, created_by="api")
+    db.commit()
+    return summary
+
+
+# ---------------------------------------------------------------------------
 # campaigns
 # ---------------------------------------------------------------------------
 
@@ -808,6 +1399,23 @@ def run_campaign(campaign_id: uuid.UUID, db: Session = Depends(get_db)) -> RunOu
     if not campaign:
         raise HTTPException(404, "campaign not found")
     run = create_run(db, campaign_id=campaign.id, triggered_by="api")
+    db.commit()
+    db.refresh(run)
+    return RunOut.model_validate(run)
+
+
+@protected.post("/campaigns/{campaign_id}/discover-jobs", response_model=RunOut, status_code=202)
+def discover_campaign_jobs(campaign_id: uuid.UUID, db: Session = Depends(get_db)) -> RunOut:
+    campaign = db.get(Campaign, campaign_id)
+    if not campaign:
+        raise HTTPException(404, "campaign not found")
+    run = create_run(
+        db,
+        campaign_id=campaign.id,
+        start_stage="discover_job_listings",
+        payload={"campaign_id": str(campaign.id)},
+        triggered_by="api",
+    )
     db.commit()
     db.refresh(run)
     return RunOut.model_validate(run)

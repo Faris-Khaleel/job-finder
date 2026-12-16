@@ -78,6 +78,7 @@ class Settings(BaseSettings):
     jobspy_max_age_days: int = 30
     job_freshness_days: int = 14
     job_dedupe_window_days: int = 30
+    job_discovery_max_queries_per_run: int = 25
 
     # --- candidate matching ------------------------------------------------
     candidate_match_threshold: float = 60.0
