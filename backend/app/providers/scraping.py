@@ -91,6 +91,22 @@ class _RobotsCache:
 
 
 _robots = _RobotsCache()
+
+
+def robots_allowed(url: str, user_agent: str | None = None) -> bool:
+    """Check the shared per-host robots.txt cache (fails closed).
+
+    Any code that makes outbound requests to a public board or page on behalf
+    of LeadForge should call this before the request when robots enforcement
+    is enabled. Passing ``None`` uses the configured LeadForge user agent.
+    """
+    ua = user_agent or get_settings().http_user_agent
+    try:
+        return _robots.allowed(url, ua)
+    except Exception:
+        return False
+
+
 _MAX_BYTES = 4_000_000
 
 

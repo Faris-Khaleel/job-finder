@@ -201,6 +201,7 @@ def health(db: Session = Depends(get_db)) -> HealthOut:
 
 def _provider_status(db: Session) -> list[ProviderStatus]:
     from app.providers.email import LocalEmailVerifier
+    from app.providers.jobspy import JobSpyJobProvider
     from app.providers.llm import OllamaProvider
     from app.providers.scraping import (
         Crawl4AIScrapingProvider,
@@ -213,6 +214,7 @@ def _provider_status(db: Session) -> list[ProviderStatus]:
     candidates = [
         SearXNGSearchProvider(),
         NativeScrapingProvider(),
+        JobSpyJobProvider(),
     ]
     if settings.firecrawl_local_enabled:
         candidates.append(FirecrawlLocalScrapingProvider())

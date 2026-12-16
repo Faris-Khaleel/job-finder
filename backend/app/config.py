@@ -62,6 +62,26 @@ class Settings(BaseSettings):
     prospeo_api_key: str = ""
     prospeo_enabled: bool = False
 
+    # --- job boards (python-jobspy) --------------------------------------
+    # Free/local-first but opt-in: enabling makes outbound requests to public
+    # job boards. The robots gate blocks boards whose job endpoints disallow
+    # generic crawlers (by default LinkedIn, Indeed, Glassdoor, ZipRecruiter).
+    jobspy_enabled: bool = False
+    jobspy_sites: str = "bayt,linkedin,indeed,glassdoor"
+    jobspy_results_per_query: int = 15
+    jobspy_timeout_seconds: float = 45.0
+    jobspy_max_retries: int = 2
+    jobspy_backoff_seconds: float = 2.0
+    jobspy_rate_limit_per_minute: int = 10
+    jobspy_max_concurrency: int = 3
+    jobspy_fetch_description: bool = False
+    jobspy_max_age_days: int = 30
+    job_freshness_days: int = 14
+
+    # --- candidate matching ------------------------------------------------
+    candidate_match_threshold: float = 60.0
+    candidate_llm_enabled: bool = False
+
     # --- llm --------------------------------------------------------------
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.1"
@@ -110,6 +130,7 @@ class Settings(BaseSettings):
             "crawl4ai": self.crawl4ai_enabled,
             "playwright": self.playwright_enabled,
             "ollama": self.ollama_enabled,
+            "jobspy": self.jobspy_enabled,
             "hunter": self.hunter_enabled and bool(self.hunter_api_key),
             "prospeo": self.prospeo_enabled and bool(self.prospeo_api_key),
             "smtp_probe": self.smtp_probe_enabled,
