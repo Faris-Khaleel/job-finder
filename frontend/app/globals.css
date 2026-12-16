@@ -1159,6 +1159,50 @@ input[type="range"] {
 }
 
 
+/* ------------------------------------------------------- jobs & applications */
+
+.pipeline-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 8px;
+}
+
+.pipeline-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.015);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.pipeline-cell:hover {
+  border-color: var(--line-strong);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.pipeline-cell.active {
+  border-color: rgba(189, 242, 90, 0.45);
+  background: var(--accent-dim);
+}
+
+.pipeline-count {
+  font-family: var(--font-mono);
+  font-size: 20px;
+  line-height: 1.1;
+  color: var(--text);
+}
+
+.pipeline-label {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--faint);
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

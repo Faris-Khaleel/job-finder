@@ -1,6 +1,6 @@
 # Tasks
 
-Status: 16 December 2026. Checked items are implemented **and** exercised by a
+Status: 17 December 2026. Checked items are implemented **and** exercised by a
 test or the POC.
 
 ## Done
@@ -38,13 +38,16 @@ test or the POC.
       breakdown stored as evidence, hiring influence confirmed vs inferred.
 - [x] DB-backed queue: `FOR UPDATE SKIP LOCKED`, idempotency keys, retries,
       stale reclaim, cooperative cancel.
-- [x] Seven idempotent stages covering the fourteen conceptual steps.
-- [x] REST API: overview, companies, people, campaigns, runs, settings,
-      providers, suppressions, approved-only export (JSON/CSV).
+- [x] Eleven idempotent stages covering the fourteen conceptual steps.
+- [x] REST API: overview, companies, people, jobs, candidate profiles,
+      applications, campaigns, runs, settings, providers, suppressions,
+      maintenance, approved-only export (JSON/CSV) and approved-only job
+      shortlist export.
 - [x] CLI: `serve`, `worker`, `run`, `seed`, `status`.
-- [x] MCP server with ten tools (SDK 2.x).
-- [x] Dashboard pages: Overview, Companies, Company detail, People, Person
-      detail, Campaigns, Campaign detail, Runs, Run detail, Settings.
+- [x] MCP server with 24 tools (SDK 2.x): 10 company/people/run tools and 14 job/matching/application tools with `approved=true` gates on consequential actions.
+- [x] Dashboard pages: Overview, Jobs, Job detail, Applications, Application
+      detail, Companies, Company detail, People, Person detail, Campaigns,
+      Campaign detail, Runs, Run detail, Settings, Job hunt.
 - [x] Same-origin API proxy; no API key in the browser.
 - [x] Visual QA against the seeded POC API: every page screenshotted, console
       clean, tables no longer overflow at 1000 px, compact icon rail below
@@ -69,7 +72,10 @@ test or the POC.
       queue idempotency, export gate, API smoke, SSRF, description cleaning,
       score-breakdown decoding, location parsing, title cleanup, retention,
       scheduler, rate limiting, metrics/logging, campaign attached-company
-      enqueueing, curated-campaign discovery, job-hunt report. **114 passing.**
+      enqueueing, curated-campaign discovery, job-hunt report, JobSpy provider,
+      job ingestion/dedupe, candidate matching, job contacts, application
+      lifecycle/export, job discovery stages, automation maintenance, job API,
+      MCP job/application tools and approval gates. **188 passing.**
 - [x] Ten-company POC with metrics; raw JSON committed.
 - [x] Dockerfiles, Compose (postgres, searxng, api, worker, web), `.env.example`,
       `.gitignore`.
@@ -112,6 +118,57 @@ test or the POC.
       not pull in job-board/listicle domains.
 - [x] Campaign `_get_campaign` converts payload string ids to UUIDs safely
       (previously failed on SQLite and relied on driver leniency on Postgres).
+
+### Job discovery, matching and applications (17 Dec 2026)
+
+- [x] Audited local `JobSpy/` and pinned `python-jobspy==1.5.0` (MIT) as an
+      opt-in source adapter; no copied source or fork patch. Audit and gap
+      analysis in `docs/JOBSPY_AUDIT.md`.
+- [x] Robots-gated `JobSpyJobProvider` with per-site isolation, bounded
+      concurrency, per-site rate limits, timeout, retries/backoff, cancellation,
+      local age/location filtering, Bayt-safe kwargs, `City, UAE` query
+      formatting, per-site `provider_usage` and health without network.
+- [x] Additive reversible migration `b7c8d9e0f1a2` (verified upgrade →
+      downgrade → upgrade on PostgreSQL): extended `job_openings`/`campaigns`
+      and added `job_sources`, `candidate_profiles`, `candidate_cvs`,
+      `job_matches`, `job_contacts`, `job_applications`, `application_events`,
+      `application_contacts` (29 tables total).
+- [x] Normalization and conservative cross-provider dedupe preserving per-source
+      provenance; company `pending-*.invalid` placeholders promoted when a
+      domain is learned; missing/placeholder company names are skipped, never
+      guessed.
+- [x] Deterministic candidate/job scoring 0–100 with title, skills, experience,
+      location/workplace, industry, salary, lexical similarity, hard
+      disqualifiers, reasons/breakdown, recommended CV and optional bounded
+      local-LLM adjustment (off by default).
+- [x] Per-job contact role classification (hiring manager, internal/agency
+      recruiter, employee, other) and relevance ranking; approved-only email
+      exposure in API, MCP, dashboard and shortlist export.
+- [x] Application lifecycle for all 12 statuses with validated transitions,
+      append-only events, notes, dates, CV version, duplicate-application guard,
+      duplicate-outreach refusal, inferred/suppressed outreach refusal,
+      approved-only shortlist export and idempotent maintenance due-follow-up
+      marking.
+- [x] Pipeline stages `discover_job_listings`, `score_jobs`,
+      `score_job_contacts`, `expire_jobs`; campaign runs enqueue job-board
+      discovery when configured; worker maintenance expires stale jobs/sources,
+      expires inactive-job applications, marks due follow-ups and stores a
+      summary in `app_settings`.
+- [x] REST API and MCP tools for jobs, matching, job contacts, candidate
+      profiles/CVs, applications, follow-ups, maintenance and provider health;
+      consequential MCP tools require `approved=true`.
+- [x] Dashboard: Jobs list/detail (filters, source rows, match breakdown,
+      contacts), Applications pipeline/detail (status counts, follow-ups,
+      history, validated status update), Overview job/application/follow-up
+      metrics, campaign job-board fields/actions, company job score/links;
+      `npx tsc --noEmit` and `npm run build` clean.
+- [x] Real limited UAE JobSpy PoC for the four requested searches; honest
+      per-query/per-site results in `docs/jobspy_poc_results.json` with summary
+      in `docs/JOBSPY_UAE_POC.md` (Bayt 25 rows; LinkedIn/Indeed robots-blocked;
+      Glassdoor timeouts/location errors recorded). JobSpy guide/configuration/
+      deployment/testing/limitations/licensing in `docs/JOBSPY_GUIDE.md`.
+- [x] `.env.example` documents JobSpy, freshness, discovery cap and candidate
+      matching settings.
 
 ### Audit remediation (16 Dec 2026)
 
@@ -215,8 +272,8 @@ test or the POC.
 
 | Brief | Implementation | Why |
 | --- | --- | --- |
-| 14-stage pipeline | 7 idempotent task types covering the 14 steps | Several steps share one scrape/transaction; splitting adds queue round-trips without recoverability. Mapping is explicit in `docs/ARCHITECTURE.md`. |
-| ~20 tables | 21 tables | Added `contact_verifications` and `campaign_companies` for auditability. |
+| 14-stage pipeline | 11 idempotent task types covering the 14 steps | Several steps share one scrape/transaction; splitting adds queue round-trips without recoverability. Mapping is explicit in `docs/ARCHITECTURE.md`. |
+| ~20 tables | 29 tables | Added `contact_verifications` and `campaign_companies` for auditability. |
 | Redis if needed | No Redis | PostgreSQL `SKIP LOCKED` already provides atomic claims. |
 | Search providers incl. Firecrawl | SearXNG only for search | Firecrawl Local cannot search; cloud is paid and off by default. |
 | UltraSearch | Not integrated | No self-hosted equivalent; cloud-only. |
@@ -234,3 +291,6 @@ test or the POC.
 - SMTP verification cannot run from the development network (port 25 blocked).
   All POC emails are `domain_validated`, not mailbox-verified.
 - `.env` is not created; copy `.env.example` before running Compose.
+- Job board discovery is opt-in (`JOBSPY_ENABLED=true`) and limited by robots:
+  LinkedIn/Indeed are blocked, Glassdoor is not UAE-native and timed out in the
+  live PoC, and Bayt search relevance is broad. See `docs/JOBSPY_UAE_POC.md`.

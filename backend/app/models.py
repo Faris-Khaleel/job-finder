@@ -290,7 +290,11 @@ class ContactVerification(Base):
 
 class JobOpening(TimestampMixin, Base):
     __tablename__ = "job_openings"
-    __table_args__ = (UniqueConstraint("company_id", "url", name="uq_job_opening_url"),)
+    __table_args__ = (
+        UniqueConstraint("company_id", "url", name="uq_job_opening_url"),
+        Index("ix_job_openings_company_active", "company_id", "is_active"),
+        Index("ix_job_openings_company_city", "company_id", "location_city"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid)
     company_id: Mapped[uuid.UUID] = mapped_column(
@@ -299,14 +303,286 @@ class JobOpening(TimestampMixin, Base):
     title: Mapped[str] = mapped_column(String(255))
     department: Mapped[str | None] = mapped_column(String(80), index=True)
     location: Mapped[str | None] = mapped_column(String(255))
+    location_city: Mapped[str | None] = mapped_column(String(120), index=True)
+    location_country: Mapped[str | None] = mapped_column(String(80), index=True)
     url: Mapped[str] = mapped_column(String(1024))
-    source: Mapped[str | None] = mapped_column(String(80))
-    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    source: Mapped[str | None] = mapped_column(String(120))
+    provider: Mapped[str | None] = mapped_column(String(80), index=True)
+    board: Mapped[str | None] = mapped_column(String(80), index=True)
+    external_id: Mapped[str | None] = mapped_column(String(255))
+    description: Mapped[str | None] = mapped_column(Text)
+    workplace_type: Mapped[str | None] = mapped_column(String(40), index=True)
+    employment_type: Mapped[str | None] = mapped_column(String(60))
+    seniority: Mapped[str | None] = mapped_column(String(60))
+    salary_min: Mapped[float | None] = mapped_column(Float)
+    salary_max: Mapped[float | None] = mapped_column(Float)
+    salary_currency: Mapped[str | None] = mapped_column(String(10))
+    salary_interval: Mapped[str | None] = mapped_column(String(40))
+    skills: Mapped[list[str] | None] = mapped_column(JSON)
+    experience_range: Mapped[str | None] = mapped_column(String(80))
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    relevance_score: Mapped[float] = mapped_column(Float, default=0.0, index=True)
+    relevance_breakdown: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     raw: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
     company: Mapped[Company] = relationship(back_populates="jobs")
+    sources: Mapped[list[JobSource]] = relationship(
+        back_populates="job", cascade="all, delete-orphan"
+    )
+    matches: Mapped[list[JobMatch]] = relationship(
+        back_populates="job", cascade="all, delete-orphan"
+    )
+    contacts: Mapped[list[JobContact]] = relationship(
+        back_populates="job", cascade="all, delete-orphan"
+    )
+    applications: Mapped[list[JobApplication]] = relationship(
+        back_populates="job", cascade="all, delete-orphan"
+    )
+
+
+class JobSource(TimestampMixin, Base):
+    """One provider's record of a posting, linked to the canonical job."""
+
+    __tablename__ = "job_sources"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider", "board", "external_id", name="uq_job_source_provider_board_external"
+        ),
+        UniqueConstraint("provider", "url", name="uq_job_source_provider_url"),
+        Index("ix_job_sources_job_provider", "job_id", "provider"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid)
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("job_openings.id", ondelete="CASCADE"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(80), index=True)
+    board: Mapped[str | None] = mapped_column(String(80), index=True)
+    external_id: Mapped[str | None] = mapped_column(String(255))
+    url: Mapped[str] = mapped_column(String(1024))
+    apply_url: Mapped[str | None] = mapped_column(String(1024))
+    title: Mapped[str] = mapped_column(String(255))
+    company_name: Mapped[str | None] = mapped_column(String(255))
+    location: Mapped[str | None] = mapped_column(String(255))
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    raw: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+
+    job: Mapped[JobOpening] = relationship(back_populates="sources")
+
+
+class CandidateProfile(TimestampMixin, Base):
+    """Configurable job-seeker preferences used for deterministic matching."""
+
+    __tablename__ = "candidate_profiles"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid)
+    name: Mapped[str] = mapped_column(String(255), unique=True)
+    summary: Mapped[str | None] = mapped_column(Text)
+    current_title: Mapped[str | None] = mapped_column(String(255))
+    positions: Mapped[list[Any] | None] = mapped_column(JSON)
+    years_experience: Mapped[float | None] = mapped_column(Float)
+    target_titles: Mapped[list[str] | None] = mapped_column(JSON)
+    target_locations: Mapped[list[str] | None] = mapped_column(JSON)
+    target_countries: Mapped[list[str] | None] = mapped_column(JSON)
+    work_modes: Mapped[list[str] | None] = mapped_column(JSON)
+    employment_types: Mapped[list[str] | None] = mapped_column(JSON)
+    industries: Mapped[list[str] | None] = mapped_column(JSON)
+    skills: Mapped[list[str] | None] = mapped_column(JSON)
+    salary_min: Mapped[float | None] = mapped_column(Float)
+    salary_currency: Mapped[str | None] = mapped_column(String(10))
+    salary_period: Mapped[str] = mapped_column(String(20), default="yearly")
+    work_authorization: Mapped[str | None] = mapped_column(String(255))
+    requires_sponsorship: Mapped[bool | None] = mapped_column(Boolean)
+    excluded_titles: Mapped[list[str] | None] = mapped_column(JSON)
+    excluded_keywords: Mapped[list[str] | None] = mapped_column(JSON)
+    excluded_companies: Mapped[list[str] | None] = mapped_column(JSON)
+    min_match_score: Mapped[float | None] = mapped_column(Float)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    cvs: Mapped[list[CandidateCV]] = relationship(
+        back_populates="profile", cascade="all, delete-orphan"
+    )
+    matches: Mapped[list[JobMatch]] = relationship(
+        back_populates="profile", cascade="all, delete-orphan"
+    )
+
+
+class CandidateCV(TimestampMixin, Base):
+    __tablename__ = "candidate_cvs"
+    __table_args__ = (UniqueConstraint("profile_id", "name", name="uq_candidate_cv_name"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid)
+    profile_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("candidate_profiles.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(255))
+    version: Mapped[str | None] = mapped_column(String(80))
+    file_path: Mapped[str | None] = mapped_column(String(1024))
+    summary: Mapped[str | None] = mapped_column(Text)
+    target_roles: Mapped[list[str] | None] = mapped_column(JSON)
+    keywords: Mapped[list[str] | None] = mapped_column(JSON)
+    skills: Mapped[list[str] | None] = mapped_column(JSON)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    profile: Mapped[CandidateProfile] = relationship(back_populates="cvs")
+
+
+class JobMatch(TimestampMixin, Base):
+    __tablename__ = "job_matches"
+    __table_args__ = (
+        UniqueConstraint("job_id", "profile_id", name="uq_job_match_job_profile"),
+        Index("ix_job_matches_profile_score", "profile_id", "score"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid)
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("job_openings.id", ondelete="CASCADE"), index=True
+    )
+    profile_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("candidate_profiles.id", ondelete="CASCADE"), index=True
+    )
+    recommended_cv_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("candidate_cvs.id", ondelete="SET NULL")
+    )
+    score: Mapped[float] = mapped_column(Float, default=0.0, index=True)
+    matching_skills: Mapped[list[str] | None] = mapped_column(JSON)
+    missing_skills: Mapped[list[str] | None] = mapped_column(JSON)
+    disqualifiers: Mapped[list[str] | None] = mapped_column(JSON)
+    reasons: Mapped[list[str] | None] = mapped_column(JSON)
+    breakdown: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    scoring_version: Mapped[str] = mapped_column(String(40), default="deterministic-v1")
+    llm_used: Mapped[bool] = mapped_column(Boolean, default=False)
+    scored_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    job: Mapped[JobOpening] = relationship(back_populates="matches")
+    profile: Mapped[CandidateProfile] = relationship(back_populates="matches")
+    recommended_cv: Mapped[CandidateCV | None] = relationship()
+
+
+class JobContact(TimestampMixin, Base):
+    __tablename__ = "job_contacts"
+    __table_args__ = (
+        UniqueConstraint("job_id", "person_id", name="uq_job_contact_job_person"),
+        Index("ix_job_contacts_job_score", "job_id", "relevance_score"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid)
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("job_openings.id", ondelete="CASCADE"), index=True
+    )
+    person_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("people.id", ondelete="CASCADE"), index=True
+    )
+    role_type: Mapped[str] = mapped_column(String(40), default="other", index=True)
+    relevance_score: Mapped[float] = mapped_column(Float, default=0.0, index=True)
+    confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    reasons: Mapped[list[str] | None] = mapped_column(JSON)
+    breakdown: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(40), default="suggested", index=True)
+    scored_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    job: Mapped[JobOpening] = relationship(back_populates="contacts")
+    person: Mapped[Person] = relationship()
+
+
+class JobApplication(TimestampMixin, Base):
+    __tablename__ = "job_applications"
+    __table_args__ = (
+        UniqueConstraint("job_id", name="uq_job_application_job"),
+        Index("ix_job_applications_status_followup", "status", "follow_up_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid)
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("job_openings.id", ondelete="CASCADE"), index=True
+    )
+    profile_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("candidate_profiles.id", ondelete="SET NULL"), index=True
+    )
+    cv_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("candidate_cvs.id", ondelete="SET NULL")
+    )
+    status: Mapped[str] = mapped_column(String(40), default="discovered", index=True)
+    notes: Mapped[str | None] = mapped_column(Text)
+    follow_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    interview_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_contact_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[str] = mapped_column(String(120), default="operator")
+
+    job: Mapped[JobOpening] = relationship(back_populates="applications")
+    profile: Mapped[CandidateProfile | None] = relationship()
+    cv: Mapped[CandidateCV | None] = relationship()
+    events: Mapped[list[ApplicationEvent]] = relationship(
+        back_populates="application", cascade="all, delete-orphan"
+    )
+    contacts: Mapped[list[ApplicationContact]] = relationship(
+        back_populates="application", cascade="all, delete-orphan"
+    )
+
+
+class ApplicationEvent(TimestampMixin, Base):
+    __tablename__ = "application_events"
+    __table_args__ = (Index("ix_application_events_app_time", "application_id", "occurred_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid)
+    application_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("job_applications.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(40), default="note", index=True)
+    from_status: Mapped[str | None] = mapped_column(String(40))
+    to_status: Mapped[str | None] = mapped_column(String(40))
+    note: Mapped[str | None] = mapped_column(Text)
+    payload: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    created_by: Mapped[str] = mapped_column(String(120), default="operator")
+
+    application: Mapped[JobApplication] = relationship(back_populates="events")
+
+
+class ApplicationContact(TimestampMixin, Base):
+    __tablename__ = "application_contacts"
+    __table_args__ = (
+        UniqueConstraint("application_id", "person_id", "channel", name="uq_application_contact"),
+        Index("ix_application_contacts_app_status", "application_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid)
+    application_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("job_applications.id", ondelete="CASCADE"), index=True
+    )
+    person_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("people.id", ondelete="CASCADE"), index=True
+    )
+    contact_method_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("contact_methods.id", ondelete="SET NULL")
+    )
+    job_contact_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("job_contacts.id", ondelete="SET NULL")
+    )
+    role_type: Mapped[str | None] = mapped_column(String(40))
+    channel: Mapped[str] = mapped_column(String(40), default="email")
+    status: Mapped[str] = mapped_column(String(40), default="planned", index=True)
+    draft_text: Mapped[str | None] = mapped_column(Text)
+    notes: Mapped[str | None] = mapped_column(Text)
+    contacted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    follow_up_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    application: Mapped[JobApplication] = relationship(back_populates="contacts")
+    person: Mapped[Person] = relationship()
+    contact_method: Mapped[ContactMethod | None] = relationship()
+    job_contact: Mapped[JobContact | None] = relationship()
 
 
 class HiringSignal(TimestampMixin, Base):
@@ -360,6 +636,13 @@ class Campaign(TimestampMixin, Base):
     min_confidence: Mapped[float] = mapped_column(Float, default=0.55)
     budget_usd: Mapped[float | None] = mapped_column(Float)
     scoring_config: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    job_boards: Mapped[list[str] | None] = mapped_column(JSON)
+    job_search_terms: Mapped[list[str] | None] = mapped_column(JSON)
+    jobs_per_query: Mapped[int] = mapped_column(Integer, default=15)
+    job_age_hours: Mapped[int | None] = mapped_column(Integer)
+    min_job_score: Mapped[float | None] = mapped_column(Float)
+    job_enrichment_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    contact_discovery_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     status: Mapped[str] = mapped_column(String(40), default="active", index=True)
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

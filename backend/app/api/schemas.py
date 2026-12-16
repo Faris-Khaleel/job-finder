@@ -185,13 +185,360 @@ class SuppressionOut(ORMModel):
 
 class JobOut(ORMModel):
     id: uuid.UUID
+    company_id: uuid.UUID | None = None
+    company_name: str | None = None
+    company_domain: str | None = None
     title: str
     department: str | None = None
     location: str | None = None
+    location_city: str | None = None
+    location_country: str | None = None
     url: str
     source: str | None = None
+    provider: str | None = None
+    board: str | None = None
+    external_id: str | None = None
+    workplace_type: str | None = None
+    employment_type: str | None = None
+    seniority: str | None = None
+    salary_min: float | None = None
+    salary_max: float | None = None
+    salary_currency: str | None = None
+    salary_interval: str | None = None
+    skills: list[str] | None = None
+    experience_range: str | None = None
+    description: str | None = None
     posted_at: datetime | None = None
+    expires_at: datetime | None = None
     is_active: bool
+    relevance_score: float = 0.0
+    relevance_breakdown: dict[str, Any] | None = None
+    first_seen_at: datetime | None = None
+    last_seen_at: datetime | None = None
+
+
+class JobSourceOut(ORMModel):
+    id: uuid.UUID
+    provider: str
+    board: str | None = None
+    external_id: str | None = None
+    url: str
+    apply_url: str | None = None
+    title: str
+    company_name: str | None = None
+    location: str | None = None
+    posted_at: datetime | None = None
+    expires_at: datetime | None = None
+    is_active: bool
+    first_seen_at: datetime
+    last_seen_at: datetime
+
+
+class JobMatchOut(BaseModel):
+    id: uuid.UUID
+    job_id: uuid.UUID
+    profile_id: uuid.UUID
+    profile_name: str | None = None
+    score: float
+    matching_skills: list[str] = Field(default_factory=list)
+    missing_skills: list[str] = Field(default_factory=list)
+    disqualifiers: list[str] = Field(default_factory=list)
+    reasons: list[str] = Field(default_factory=list)
+    breakdown: dict[str, Any] | None = None
+    scoring_version: str
+    llm_used: bool
+    passed_threshold: bool = False
+    threshold: float | None = None
+    disqualified: bool = False
+    recommended_cv_id: str | None = None
+    recommended_cv: dict[str, Any] | None = None
+    scored_at: datetime | None = None
+
+
+class JobContactOut(BaseModel):
+    id: uuid.UUID
+    job_id: uuid.UUID
+    person_id: uuid.UUID
+    full_name: str | None = None
+    title: str | None = None
+    department: str | None = None
+    seniority: str | None = None
+    role_type: str
+    relevance_score: float
+    confidence: float
+    reasons: list[str] = Field(default_factory=list)
+    breakdown: dict[str, Any] | None = None
+    status: str
+    review_status: str | None = None
+    outreach_status: str | None = None
+    suppressed: bool = False
+    has_exportable_email: bool = False
+    approved_for_outreach: bool = False
+    emails: list[dict[str, Any]] = Field(default_factory=list)
+    scored_at: datetime | None = None
+
+
+class JobListOut(BaseModel):
+    items: list[dict[str, Any]]
+    total: int
+    limit: int
+    offset: int
+
+
+class JobDetailOut(JobOut):
+    sources: list[dict[str, Any]] = Field(default_factory=list)
+    matches: list[JobMatchOut] = Field(default_factory=list)
+    contacts: list[JobContactOut] = Field(default_factory=list)
+    applications: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class CandidateCVOut(ORMModel):
+    id: uuid.UUID
+    profile_id: uuid.UUID
+    name: str
+    version: str | None = None
+    file_path: str | None = None
+    summary: str | None = None
+    target_roles: list[str] | None = None
+    keywords: list[str] | None = None
+    skills: list[str] | None = None
+    is_default: bool
+    is_active: bool
+    notes: str | None = None
+
+
+class CandidateProfileOut(ORMModel):
+    id: uuid.UUID
+    name: str
+    summary: str | None = None
+    current_title: str | None = None
+    positions: list[Any] | None = None
+    years_experience: float | None = None
+    target_titles: list[str] | None = None
+    target_locations: list[str] | None = None
+    target_countries: list[str] | None = None
+    work_modes: list[str] | None = None
+    employment_types: list[str] | None = None
+    industries: list[str] | None = None
+    skills: list[str] | None = None
+    salary_min: float | None = None
+    salary_currency: str | None = None
+    salary_period: str = "yearly"
+    work_authorization: str | None = None
+    requires_sponsorship: bool | None = None
+    excluded_titles: list[str] | None = None
+    excluded_keywords: list[str] | None = None
+    excluded_companies: list[str] | None = None
+    min_match_score: float | None = None
+    is_active: bool
+    notes: str | None = None
+    cvs: list[CandidateCVOut] = Field(default_factory=list)
+
+
+class CandidateProfileCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    summary: str | None = None
+    current_title: str | None = None
+    positions: list[Any] | None = None
+    years_experience: float | None = Field(default=None, ge=0, le=70)
+    target_titles: list[str] | None = None
+    target_locations: list[str] | None = None
+    target_countries: list[str] | None = None
+    work_modes: list[str] | None = None
+    employment_types: list[str] | None = None
+    industries: list[str] | None = None
+    skills: list[str] | None = None
+    salary_min: float | None = None
+    salary_currency: str | None = None
+    salary_period: str = "yearly"
+    work_authorization: str | None = None
+    requires_sponsorship: bool | None = None
+    excluded_titles: list[str] | None = None
+    excluded_keywords: list[str] | None = None
+    excluded_companies: list[str] | None = None
+    min_match_score: float | None = Field(default=None, ge=0, le=100)
+    is_active: bool = True
+    notes: str | None = None
+
+
+class CandidateProfileUpdate(BaseModel):
+    summary: str | None = None
+    current_title: str | None = None
+    positions: list[Any] | None = None
+    years_experience: float | None = Field(default=None, ge=0, le=70)
+    target_titles: list[str] | None = None
+    target_locations: list[str] | None = None
+    target_countries: list[str] | None = None
+    work_modes: list[str] | None = None
+    employment_types: list[str] | None = None
+    industries: list[str] | None = None
+    skills: list[str] | None = None
+    salary_min: float | None = None
+    salary_currency: str | None = None
+    salary_period: str | None = None
+    work_authorization: str | None = None
+    requires_sponsorship: bool | None = None
+    excluded_titles: list[str] | None = None
+    excluded_keywords: list[str] | None = None
+    excluded_companies: list[str] | None = None
+    min_match_score: float | None = Field(default=None, ge=0, le=100)
+    is_active: bool | None = None
+    notes: str | None = None
+
+
+class CandidateCVCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    version: str | None = None
+    file_path: str | None = None
+    summary: str | None = None
+    target_roles: list[str] | None = None
+    keywords: list[str] | None = None
+    skills: list[str] | None = None
+    is_default: bool = False
+    is_active: bool = True
+    notes: str | None = None
+
+
+class CandidateCVUpdate(BaseModel):
+    name: str | None = None
+    version: str | None = None
+    file_path: str | None = None
+    summary: str | None = None
+    target_roles: list[str] | None = None
+    keywords: list[str] | None = None
+    skills: list[str] | None = None
+    is_default: bool | None = None
+    is_active: bool | None = None
+    notes: str | None = None
+
+
+class JobScoreRequest(BaseModel):
+    profile_id: uuid.UUID | None = None
+
+
+class JobListQuery(BaseModel):
+    query: str = ""
+    company: str = ""
+    city: str = ""
+    provider: str = ""
+    board: str = ""
+    workplace_type: str = ""
+    min_score: float | None = None
+    active: bool | None = True
+    profile_id: uuid.UUID | None = None
+    limit: int = 50
+    offset: int = 0
+
+
+class ApplicationCreate(BaseModel):
+    job_id: uuid.UUID
+    profile_id: uuid.UUID | None = None
+    cv_id: uuid.UUID | None = None
+    status: str = "discovered"
+    notes: str | None = None
+    follow_up_at: datetime | None = None
+    applied_at: datetime | None = None
+    interview_at: datetime | None = None
+
+
+class ApplicationUpdate(BaseModel):
+    status: str | None = None
+    notes: str | None = None
+    follow_up_at: datetime | None = None
+    interview_at: datetime | None = None
+    cv_id: uuid.UUID | None = None
+    note: str | None = None
+
+
+class ApplicationOut(BaseModel):
+    id: uuid.UUID
+    job_id: uuid.UUID
+    job_title: str | None = None
+    company_id: uuid.UUID | None = None
+    company_name: str | None = None
+    company_domain: str | None = None
+    location: str | None = None
+    workplace_type: str | None = None
+    job_url: str | None = None
+    job_is_active: bool | None = None
+    provider: str | None = None
+    board: str | None = None
+    profile_id: uuid.UUID | None = None
+    cv_id: uuid.UUID | None = None
+    cv: dict[str, Any] | None = None
+    status: str
+    notes: str | None = None
+    follow_up_at: datetime | None = None
+    applied_at: datetime | None = None
+    interview_at: datetime | None = None
+    last_contact_at: datetime | None = None
+    closed_at: datetime | None = None
+    created_by: str
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    match: dict[str, Any] | None = None
+
+
+class ApplicationEventOut(ORMModel):
+    id: uuid.UUID
+    application_id: uuid.UUID
+    kind: str
+    from_status: str | None = None
+    to_status: str | None = None
+    note: str | None = None
+    payload: dict[str, Any] | None = None
+    occurred_at: datetime
+    created_by: str
+    created_at: datetime
+
+
+class ApplicationContactOut(ORMModel):
+    id: uuid.UUID
+    application_id: uuid.UUID
+    person_id: uuid.UUID
+    person_name: str | None = None
+    job_contact_id: uuid.UUID | None = None
+    role_type: str | None = None
+    channel: str
+    status: str
+    draft_text: str | None = None
+    notes: str | None = None
+    contacted_at: datetime | None = None
+    follow_up_at: datetime | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class ApplicationDetailOut(ApplicationOut):
+    events: list[ApplicationEventOut] = Field(default_factory=list)
+    contacts: list[ApplicationContactOut] = Field(default_factory=list)
+
+
+class ApplicationContactCreate(BaseModel):
+    person_id: uuid.UUID
+    channel: str = "email"
+    contact_method_id: uuid.UUID | None = None
+    status: str = "planned"
+    notes: str | None = None
+    draft_text: str | None = None
+    job_contact_id: uuid.UUID | None = None
+    follow_up_at: datetime | None = None
+
+
+class ApplicationContactUpdate(BaseModel):
+    status: str
+    notes: str | None = None
+    follow_up_at: datetime | None = None
+
+
+class MaintenanceOut(BaseModel):
+    ran_at: str
+    expired_jobs: int
+    expired_sources: int
+    expired_applications: int
+    followups_marked: int
+    pending_followups: int
+    pending_followup_ids: list[str] = Field(default_factory=list)
 
 
 class EvidenceOut(ORMModel):
@@ -225,6 +572,13 @@ class CampaignCreate(BaseModel):
     min_confidence: float = Field(default=0.55, ge=0, le=1)
     scoring_config: dict[str, Any] | None = None
     discovery_frequency: DiscoveryFrequency = "manual"
+    job_boards: list[str] | None = None
+    job_search_terms: list[str] | None = None
+    jobs_per_query: int = Field(default=15, ge=1, le=100)
+    job_age_hours: int | None = Field(default=None, ge=1, le=24 * 90)
+    min_job_score: float | None = Field(default=None, ge=0, le=100)
+    job_enrichment_enabled: bool = True
+    contact_discovery_enabled: bool = True
 
 
 class CampaignUpdate(BaseModel):
@@ -240,6 +594,13 @@ class CampaignUpdate(BaseModel):
     scoring_config: dict[str, Any] | None = None
     discovery_frequency: DiscoveryFrequency | None = None
     status: Literal["active", "paused", "archived"] | None = None
+    job_boards: list[str] | None = None
+    job_search_terms: list[str] | None = None
+    jobs_per_query: int | None = Field(default=None, ge=1, le=100)
+    job_age_hours: int | None = Field(default=None, ge=1, le=24 * 90)
+    min_job_score: float | None = Field(default=None, ge=0, le=100)
+    job_enrichment_enabled: bool | None = None
+    contact_discovery_enabled: bool | None = None
 
 
 class CampaignOut(ORMModel):
@@ -257,6 +618,13 @@ class CampaignOut(ORMModel):
     scoring_config: dict[str, Any] | None = None
     discovery_frequency: str
     status: str
+    job_boards: list[str] | None = None
+    job_search_terms: list[str] | None = None
+    jobs_per_query: int = 15
+    job_age_hours: int | None = None
+    min_job_score: float | None = None
+    job_enrichment_enabled: bool = True
+    contact_discovery_enabled: bool = True
     last_run_at: datetime | None = None
     next_run_at: datetime | None = None
     created_at: datetime
@@ -342,6 +710,15 @@ class OverviewOut(BaseModel):
     contacts: int
     contacts_verified: int
     jobs: int
+    jobs_total: int = 0
+    jobs_scored: int = 0
+    jobs_high_match: int = 0
+    jobs_by_provider: dict[str, int] = Field(default_factory=dict)
+    candidate_profiles: int = 0
+    applications: int = 0
+    applications_active: int = 0
+    followups_due: int = 0
+    shortlisted_jobs: int = 0
     active_runs: int
     campaigns: int
     email_classifications: dict[str, int]

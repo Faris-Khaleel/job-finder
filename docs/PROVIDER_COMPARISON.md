@@ -17,6 +17,7 @@ not just README claims. The "Verified" column says how.
 | **Hunter** | paid API | n/a | n/a | Email finder/verifier | Yes | Optional verifier, off by default. |
 | **Prospeo** | paid API | n/a | n/a | Email finder | Yes | Flag reserved; no implementation yet. |
 | **Ollama** | MIT | Yes | n/a | Local LLM extraction | No | Optional; off by default, not required. |
+| **python-jobspy** | MIT | No (job-board scrape) | Yes (job boards) | Job listings only | No | Pinned `1.5.0`, opt-in (`JOBSPY_ENABLED=true`), wrapped by LeadForge's robots-gated `JobSpyJobProvider`. Bayt is the practical UAE board; LinkedIn/Indeed blocked by robots; Glassdoor not UAE-native and flaky. |
 
 ## The two questions that mattered
 
@@ -63,3 +64,30 @@ spend. Paid providers exist as optional interfaces for operators who want
 mailbox verification or a larger people index. They cannot be enabled by
 configuration drift: the code requires both a key and an explicit
 `*_ENABLED=true`.
+
+
+## Job boards: why JobSpy is a wrapped adapter, not the platform
+
+`python-jobspy==1.5.0` is MIT licensed and useful for one job: fetching raw rows
+from boards LeadForge does not implement itself. It has no storage, dedupe,
+evidence, contacts, candidate matching or application tracking, and it does not
+check `robots.txt`. LeadForge therefore pays the integration cost in its own
+provider wrapper:
+
+- robots pre-check per board endpoint (fails closed; LinkedIn and Indeed are
+  blocked before any request in the live PoC);
+- one `scrape_jobs` call per site inside a bounded pool so partial failure is
+  isolated; per-site rate limiter, timeout, retries/backoff and cancellation;
+- Bayt-safe kwargs (no robots-disallowed filter/sort params) plus local
+  age/location filtering and `City, UAE` query formatting;
+- per-site usage accounting (`provider_usage.operation = search_<site>`),
+  health without network, preserved raw payload and source URL per record;
+- normalization into canonical `JobOpening` + per-provider `JobSource` with
+  conservative cross-provider dedupe.
+
+See [`docs/JOBSPY_GUIDE.md`](JOBSPY_GUIDE.md) for configuration, UAE coverage,
+deployment, testing and limitations, and
+[`docs/JOBSPY_UAE_POC.md`](JOBSPY_UAE_POC.md) for the real live UAE results
+(4 queries, 25 Bayt rows, blocked LinkedIn/Indeed, Glassdoor timeouts — all
+recorded verbatim in `docs/jobspy_poc_results.json`). Direct ATS/careers pages
+remain the first-party `ATSJobDiscovery` provider.

@@ -32,9 +32,13 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.enums import CLASSIFICATION_RANK, ContactClassification
 from app.models import (
+    ApplicationContact,
+    ApplicationEvent,
     Campaign,
     CampaignCompany,
     CampaignContact,
+    CandidateCV,
+    CandidateProfile,
     Company,
     CompanyDomain,
     CompanyLocation,
@@ -46,7 +50,11 @@ from app.models import (
     EmploymentHistory,
     Evidence,
     HiringSignal,
+    JobApplication,
+    JobContact,
+    JobMatch,
     JobOpening,
+    JobSource,
     Person,
     ProfessionalProfile,
     ProviderUsage,
@@ -94,6 +102,14 @@ TARGET_TITLES = [
 def reset_data(db) -> None:
     """Delete all discovery data. Intended for the local dev database only."""
     for model in (
+        ApplicationContact,
+        ApplicationEvent,
+        JobApplication,
+        JobContact,
+        JobMatch,
+        JobSource,
+        CandidateCV,
+        CandidateProfile,
         ContactVerification,
         CampaignContact,
         CampaignCompany,

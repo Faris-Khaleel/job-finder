@@ -195,3 +195,207 @@ export function CancelRun({ runId, disabled }: { runId: string; disabled: boolea
     </>
   );
 }
+
+export function JobActions({ jobId }: { jobId: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(action: "score" | "contacts") {
+    setBusy(action);
+    setError(null);
+    try {
+      await sendJson(`/jobs/${jobId}/${action === "score" ? "score" : "contacts/score"}`, "POST", {});
+      router.refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "request failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <span className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+      <button className="button secondary small" disabled={busy !== null} onClick={() => run("score")}>
+        {busy === "score" ? "Scoring…" : "Score matches"}
+      </button>
+      <button className="button secondary small" disabled={busy !== null} onClick={() => run("contacts")}>
+        {busy === "contacts" ? "Ranking…" : "Rank contacts"}
+      </button>
+      {error ? <span className="badge bad">{error}</span> : null}
+    </span>
+  );
+}
+
+export function StartApplicationButton({
+  jobId,
+  profileId,
+  cvId,
+}: {
+  jobId: string;
+  profileId: string | null;
+  cvId: string | null;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function start() {
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await sendJson<{ id: string }>("/applications", "POST", {
+        job_id: jobId,
+        profile_id: profileId,
+        cv_id: cvId,
+        status: "shortlisted",
+      });
+      router.push(`/applications/${created.id}`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "request failed");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <span className="row" style={{ gap: 8 }}>
+      <button className="button primary small" disabled={busy} onClick={start}>
+        {busy ? "Tracking…" : "Track application"}
+      </button>
+      {error ? <span className="badge bad">{error}</span> : null}
+    </span>
+  );
+}
+
+const APPLICATION_STATUSES = [
+  "discovered",
+  "shortlisted",
+  "not_relevant",
+  "ready_to_apply",
+  "applied",
+  "contacted_recruiter",
+  "follow_up_required",
+  "interview_scheduled",
+  "rejected",
+  "offer_received",
+  "closed",
+  "expired",
+];
+
+function localInputValue(value: string | null): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const shifted = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return shifted.toISOString().slice(0, 16);
+}
+
+export function ApplicationControls({
+  applicationId,
+  status,
+  notes,
+  followUpAt,
+}: {
+  applicationId: string;
+  status: string;
+  notes: string | null;
+  followUpAt: string | null;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [nextStatus, setNextStatus] = useState(status);
+  const [nextNotes, setNextNotes] = useState(notes ?? "");
+  const [nextFollowUp, setNextFollowUp] = useState(localInputValue(followUpAt));
+  const [note, setNote] = useState("");
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    try {
+      const payload: Record<string, unknown> = {};
+      if (nextStatus !== status) payload.status = nextStatus;
+      if (nextNotes !== (notes ?? "")) payload.notes = nextNotes;
+      if (nextFollowUp !== localInputValue(followUpAt)) {
+        payload.follow_up_at = nextFollowUp ? new Date(nextFollowUp).toISOString() : null;
+      }
+      if (note.trim()) payload.note = note.trim();
+      if (Object.keys(payload).length === 0) {
+        setBusy(false);
+        return;
+      }
+      await sendJson(`/applications/${applicationId}`, "PATCH", payload);
+      setNote("");
+      setSaved(true);
+      router.refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "request failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor="app-status">Status</label>
+          <select
+            id="app-status"
+            className="select"
+            value={nextStatus}
+            onChange={(event) => setNextStatus(event.target.value)}
+          >
+            {APPLICATION_STATUSES.map((item) => (
+              <option key={item} value={item}>
+                {item.replace(/_/g, " ")}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="app-followup">Follow-up due</label>
+          <input
+            id="app-followup"
+            className="input"
+            type="datetime-local"
+            value={nextFollowUp}
+            onChange={(event) => setNextFollowUp(event.target.value)}
+          />
+        </div>
+        <div className="field grow">
+          <label htmlFor="app-note">History note (optional)</label>
+          <input
+            id="app-note"
+            className="input"
+            placeholder="e.g. recruiter replied, interview booked"
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+          />
+        </div>
+      </div>
+      <div className="field" style={{ marginTop: 12 }}>
+        <label htmlFor="app-notes">Private notes</label>
+        <textarea
+          id="app-notes"
+          className="textarea"
+          value={nextNotes}
+          onChange={(event) => setNextNotes(event.target.value)}
+        />
+      </div>
+      <div className="form-actions">
+        <button className="button primary" type="submit" disabled={busy}>
+          {busy ? "Saving…" : "Update application"}
+        </button>
+        {saved ? <span className="badge ok">saved</span> : null}
+        <span className="faint mono" style={{ fontSize: 10.5 }}>
+          every change appends an event — nothing is sent
+        </span>
+      </div>
+      {error ? <div className="alert" style={{ marginTop: 12 }}>{error}</div> : null}
+    </form>
+  );
+}

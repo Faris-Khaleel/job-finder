@@ -54,6 +54,9 @@ export default async function OverviewPage() {
             <Link href="/people?review_status=pending" className="button secondary">
               Review queue{data.people_needs_review ? ` · ${data.people_needs_review}` : ""}
             </Link>
+            <Link href="/jobs" className="button secondary">
+              Jobs
+            </Link>
             <Link href="/campaigns" className="button primary">
               New discovery run
             </Link>
@@ -83,7 +86,26 @@ export default async function OverviewPage() {
             value={data.contacts}
             foot={`${verifiedish} published / verified / domain-valid`}
           />
-          <StatCard label="Open jobs" value={data.jobs} foot="Active postings on company ATS" />
+          <StatCard
+            label="Open jobs"
+            value={data.jobs}
+            foot={`${data.jobs_total} total · ${data.jobs_scored} scored`}
+          />
+          <StatCard
+            label="High-match jobs"
+            value={data.jobs_high_match}
+            foot={`${data.candidate_profiles} candidate profile${data.candidate_profiles === 1 ? "" : "s"}`}
+          />
+          <StatCard
+            label="Applications"
+            value={data.applications}
+            foot={`${data.applications_active} active · ${data.shortlisted_jobs} shortlisted`}
+          />
+          <StatCard
+            label="Follow-ups due"
+            value={data.followups_due}
+            foot="manual outreach only — nothing sent"
+          />
           <StatCard
             label="Active runs"
             value={data.active_runs}

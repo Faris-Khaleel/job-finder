@@ -132,6 +132,51 @@ class JobRecord:
     source: str | None = None
     posted_at: datetime | None = None
     raw: dict[str, Any] | None = None
+    # Extended, optional fields. Existing ATS/careers providers leave these
+    # unset; board providers fill what the source actually published. Unknown
+    # values stay None, never guessed.
+    provider: str | None = None
+    board: str | None = None
+    external_id: str | None = None
+    company_name: str | None = None
+    company_domain: str | None = None
+    company_url: str | None = None
+    apply_url: str | None = None
+    description: str | None = None
+    location_city: str | None = None
+    location_country: str | None = None
+    workplace_type: str | None = None
+    employment_type: str | None = None
+    seniority: str | None = None
+    salary_min: float | None = None
+    salary_max: float | None = None
+    salary_currency: str | None = None
+    salary_interval: str | None = None
+    skills: list[str] | None = None
+    experience_range: str | None = None
+    expires_at: datetime | None = None
+
+
+@dataclass
+class JobSearchQuery:
+    search_term: str
+    location: str | None = None
+    sites: list[str] = field(default_factory=list)
+    results_wanted: int = 15
+    hours_old: int | None = None
+    country_indeed: str = "United Arab Emirates"
+    is_remote: bool = False
+    fetch_description: bool = False
+    offset: int = 0
+    cancel_check: Callable[[], bool] | None = None
+
+
+@dataclass
+class JobSearchResult:
+    jobs: list[JobRecord] = field(default_factory=list)
+    stats: dict[str, Any] = field(default_factory=dict)
+    errors: dict[str, str] = field(default_factory=dict)
+    blocked: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -302,6 +347,15 @@ class JobDiscoveryProvider(BaseProvider):
 
     @abc.abstractmethod
     def discover(self, company: Any) -> list[JobRecord]: ...
+
+
+class JobSearchProvider(BaseProvider):
+    """Campaign-driven job board search (not scoped to one company)."""
+
+    capabilities = ("job_search",)
+
+    @abc.abstractmethod
+    def search(self, query: JobSearchQuery) -> JobSearchResult: ...
 
 
 class LLMProvider(BaseProvider):

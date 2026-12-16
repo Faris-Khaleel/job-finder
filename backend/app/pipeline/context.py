@@ -16,6 +16,7 @@ from app.providers.email import (
     PublicSiteEmailProvider,
 )
 from app.providers.jobs import ATSJobDiscovery
+from app.providers.jobspy import JobSpyJobProvider
 from app.providers.people import CompanySitePeopleDiscovery, SearchProfilePeopleDiscovery
 from app.providers.scraping import (
     Crawl4AIScrapingProvider,
@@ -56,6 +57,7 @@ class ProviderBundle:
     fallbacks: list[ScrapingProvider] = field(default_factory=list)
     renderer: PlaywrightScrapingProvider | None = None
     jobs: ATSJobDiscovery | None = None
+    job_search: JobSpyJobProvider | None = None
     people_site: CompanySitePeopleDiscovery | None = None
     people_search: SearchProfilePeopleDiscovery | None = None
     public_email: PublicSiteEmailProvider | None = None
@@ -117,6 +119,7 @@ def build_providers(run_id: Any = None) -> ProviderBundle:
         fallbacks=fallbacks,
         renderer=renderer,
         jobs=ATSJobDiscovery(usage_recorder=recorder, run_id=run_id),
+        job_search=JobSpyJobProvider(usage_recorder=recorder, run_id=run_id),
         people_site=CompanySitePeopleDiscovery(usage_recorder=recorder, run_id=run_id),
         people_search=SearchProfilePeopleDiscovery(
             search,

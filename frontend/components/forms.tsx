@@ -18,8 +18,17 @@ export function CampaignForm() {
     name: "",
     description: "",
     target_country: "United Arab Emirates",
-    target_cities: "Dubai, Abu Dhabi",
-    target_titles: "Head of QA, QA Manager, Engineering Manager, Head of Engineering",
+    target_cities:
+      "Dubai, Abu Dhabi, Sharjah, Ajman, Ras Al Khaimah, UAE, Remote UAE-eligible",
+    target_titles:
+      "QA Engineer, QA Automation Engineer, Software Test Engineer, Senior QA Engineer, SDET, Software Development Engineer in Test, Test Automation Engineer, Quality Assurance Engineer, Automation Engineer, Software Engineer, AI Engineer, Python Developer, Backend Engineer, Full Stack Engineer",
+    job_boards: "bayt",
+    job_search_terms: "",
+    jobs_per_query: 15,
+    job_age_hours: 72,
+    min_job_score: 60,
+    job_enrichment_enabled: true,
+    contact_discovery_enabled: true,
     contacts_per_company: 4,
     max_companies: 25,
     min_confidence: 0.55,
@@ -47,6 +56,19 @@ export function CampaignForm() {
           .split(",")
           .map((value) => value.trim())
           .filter(Boolean),
+        job_boards: form.job_boards
+          .split(",")
+          .map((value) => value.trim().toLowerCase())
+          .filter(Boolean),
+        job_search_terms: form.job_search_terms
+          .split(",")
+          .map((value) => value.trim())
+          .filter(Boolean),
+        jobs_per_query: Number(form.jobs_per_query),
+        job_age_hours: Number(form.job_age_hours),
+        min_job_score: Number(form.min_job_score),
+        job_enrichment_enabled: form.job_enrichment_enabled,
+        contact_discovery_enabled: form.contact_discovery_enabled,
         contacts_per_company: Number(form.contacts_per_company),
         max_companies: Number(form.max_companies),
         min_confidence: Number(form.min_confidence),
@@ -112,6 +134,84 @@ export function CampaignForm() {
             value={form.target_titles}
             onChange={(event) => field("target_titles", event.target.value)}
           />
+        </div>
+      </div>
+      <div className="form-grid" style={{ marginTop: 12 }}>
+        <div className="field grow">
+          <label htmlFor="boards">Job boards (comma separated)</label>
+          <input
+            id="boards"
+            className="input"
+            placeholder="bayt"
+            value={form.job_boards}
+            onChange={(event) => field("job_boards", event.target.value)}
+          />
+        </div>
+        <div className="field grow">
+          <label htmlFor="terms">Job search terms (defaults to target titles)</label>
+          <input
+            id="terms"
+            className="input"
+            placeholder="QA Automation Engineer, SDET"
+            value={form.job_search_terms}
+            onChange={(event) => field("job_search_terms", event.target.value)}
+          />
+        </div>
+      </div>
+      <div className="form-grid" style={{ marginTop: 12 }}>
+        <div className="field">
+          <label htmlFor="per_query">Jobs per query</label>
+          <input
+            id="per_query"
+            className="input"
+            type="number"
+            min={1}
+            max={100}
+            value={form.jobs_per_query}
+            onChange={(event) => field("jobs_per_query", Number(event.target.value))}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="age">Max posting age (hours)</label>
+          <input
+            id="age"
+            className="input"
+            type="number"
+            min={1}
+            max={2160}
+            value={form.job_age_hours}
+            onChange={(event) => field("job_age_hours", Number(event.target.value))}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="min_job_score">Min job match score</label>
+          <input
+            id="min_job_score"
+            className="input"
+            type="number"
+            min={0}
+            max={100}
+            value={form.min_job_score}
+            onChange={(event) => field("min_job_score", Number(event.target.value))}
+          />
+        </div>
+        <div className="field" style={{ justifyContent: "flex-end" }}>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={form.job_enrichment_enabled}
+              onChange={(event) => field("job_enrichment_enabled", event.target.checked)}
+            />{" "}
+            Enrich new job companies
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={form.contact_discovery_enabled}
+              onChange={(event) => field("contact_discovery_enabled", event.target.checked)}
+            />{" "}
+            Discover contacts
+          </label>
         </div>
       </div>
       <div className="form-grid" style={{ marginTop: 12 }}>

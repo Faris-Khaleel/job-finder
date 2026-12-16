@@ -64,6 +64,7 @@ def create_run(
     company_id=None,
     triggered_by: str = "manual",
     start_stage: str | None = None,
+    payload: dict | None = None,
 ) -> DiscoveryRun:
     run = DiscoveryRun(
         campaign_id=campaign_id,
@@ -75,16 +76,18 @@ def create_run(
     db.add(run)
     db.flush()
     stage = start_stage or ROOT_STAGE
-    payload = {"campaign_id": str(campaign_id) if campaign_id else None}
+    task_payload: dict = dict(payload or {})
+    if campaign_id:
+        task_payload["campaign_id"] = str(campaign_id)
     if company_id:
-        payload["company_id"] = str(company_id)
+        task_payload["company_id"] = str(company_id)
     if company_id and not start_stage:
         # Company-scoped run: the whole per-company chain starts here.
         enqueue_task(
-            db, run_id=run.id, stage="enrich_company", company_id=company_id, payload=payload
+            db, run_id=run.id, stage="enrich_company", company_id=company_id, payload=task_payload
         )
         enqueue_task(
-            db, run_id=run.id, stage="discover_jobs", company_id=company_id, payload=payload
+            db, run_id=run.id, stage="discover_jobs", company_id=company_id, payload=task_payload
         )
     else:
         enqueue_task(
@@ -92,7 +95,7 @@ def create_run(
             run_id=run.id,
             stage=stage,
             company_id=company_id,
-            payload=payload,
+            payload=task_payload,
             idempotency_key=f"{run.id}:{stage}:{company_id or 'root'}",
         )
     if campaign_id:

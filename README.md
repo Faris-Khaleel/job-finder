@@ -30,11 +30,19 @@ label an inferred address as verified.
 - **Email enrichment** — published addresses first, pattern inference second,
   DNS/MX validation third, optional SMTP mailbox probe last. Classifications are
   ordered and never silently upgraded.
-- **Jobs signal** — Greenhouse, Lever, Ashby, Pinpoint and generic careers pages.
-- **Scoring** — configurable 0–100 relevance with default weights
+- **Jobs signal & job boards** — Greenhouse, Lever, Ashby, Pinpoint and generic
+  careers pages, plus opt-in robots-gated job board discovery via pinned
+  `python-jobspy==1.5.0` (campaign-driven UAE searches, per-source provenance,
+  cross-provider dedupe, freshness expiry).
+- **Candidate matching & applications** — deterministic 0–100 job matching with
+  matching/missing skills, disqualifiers, reasons and recommended CV; job-level
+  contact ranking; 12-status application tracker with append-only history,
+  follow-ups and duplicate-outreach prevention. Nothing is sent or auto-submitted.
+- **Scoring** — configurable 0–100 person relevance with default weights
   department 30 / seniority 25 / employment 20 / geography 15 / hiring 10.
 - **Review and export** — approved records only, JSON or CSV, through REST, the
-  dashboard or an MCP server.
+  dashboard or an MCP server; approved-only shortlist export for job
+  applications.
 
 ---
 

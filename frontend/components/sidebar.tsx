@@ -4,7 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ActivityIcon,
+  BriefcaseIcon,
   BuildingIcon,
+  ClipboardIcon,
   GridIcon,
   SearchIcon,
   SettingsIcon,
@@ -14,6 +16,8 @@ import {
 
 const NAV = [
   { href: "/", label: "Overview", icon: GridIcon },
+  { href: "/jobs", label: "Jobs", icon: BriefcaseIcon },
+  { href: "/applications", label: "Applications", icon: ClipboardIcon },
   { href: "/companies", label: "Companies", icon: BuildingIcon },
   { href: "/people", label: "People", icon: UsersIcon },
   { href: "/campaigns", label: "Campaigns", icon: TargetIcon },

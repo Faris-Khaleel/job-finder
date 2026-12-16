@@ -1,0 +1,823 @@
+{
+  "generated_at": "2026-12-16T22:02:15.521434+00:00",
+  "provider": "jobspy",
+  "sites_configured": [
+    "bayt",
+    "linkedin",
+    "indeed",
+    "glassdoor"
+  ],
+  "respect_robots_txt": true,
+  "results_requested_per_query": 10,
+  "max_age_days": 30,
+  "searches": [
+    {
+      "search_term": "QA Automation Engineer",
+      "location": "Dubai",
+      "query_location": "Dubai, UAE",
+      "hours_old": 720,
+      "elapsed_seconds": 52.5,
+      "jobs_returned": 10,
+      "stats": {
+        "sites_requested": [
+          "bayt",
+          "linkedin",
+          "indeed",
+          "glassdoor"
+        ],
+        "sites_run": [
+          "bayt",
+          "glassdoor"
+        ],
+        "sites_blocked": [
+          "indeed",
+          "linkedin"
+        ],
+        "sites_failed": [
+          "glassdoor"
+        ],
+        "requests": 4,
+        "jobs": 10,
+        "raw_rows": 10,
+        "by_site": {
+          "bayt": {
+            "site": "bayt",
+            "attempts": 1,
+            "requests": 1,
+            "raw_rows": 10,
+            "latency_ms": 1352,
+            "success": true,
+            "error": null,
+            "warnings": [],
+            "jobs": 10
+          },
+          "glassdoor": {
+            "site": "glassdoor",
+            "attempts": 3,
+            "requests": 3,
+            "raw_rows": 0,
+            "latency_ms": 51038,
+            "success": false,
+            "error": "Failed to perform, curl: (28) Connection timed out after 15000 milliseconds. See https://curl.se/libcurl/c/libcurl-errors.html first for more details.",
+            "warnings": [],
+            "jobs": 0
+          }
+        },
+        "cancelled": false
+      },
+      "errors": {
+        "glassdoor": "Failed to perform, curl: (28) Connection timed out after 15000 milliseconds. See https://curl.se/libcurl/c/libcurl-errors.html first for more details."
+      },
+      "blocked": {
+        "linkedin": "robots.txt disallows the endpoint JobSpy uses for this board",
+        "indeed": "robots.txt disallows the endpoint JobSpy uses for this board"
+      },
+      "ingestion": {
+        "jobs_created": 10,
+        "jobs_merged": 0,
+        "sources_created": 10,
+        "sources_updated": 0,
+        "skipped_missing_company": 0,
+        "ingest_errors": 0
+      },
+      "sample_jobs": [
+        {
+          "title": "Senior Quality Assurance / Quality Control Engineer",
+          "company": "Finointernational LLC",
+          "location": "Dubai, United Arab Emirates",
+          "location_city": "Dubai",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": 7345.0,
+          "salary_max": 11018.0,
+          "salary_currency": "AED",
+          "salary_interval": "monthly",
+          "skills": null,
+          "posted_at": "2026-12-14T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/senior-quality-assurance-quality-control-engineer-5518111",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-5518111"
+        },
+        {
+          "title": "Electrical Engineer | Real Estate | Engineering & Technologies",
+          "company": "Al Futtaim Group",
+          "location": "Dubai, United Arab Emirates",
+          "location_city": "Dubai",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-12-10T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/electrical-engineer-real-estate-engineering-technologies-5517625",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-5517625"
+        },
+        {
+          "title": "Clinical Quality Specialist \u2013 UAE National",
+          "company": "Black Pearl",
+          "location": "Dubai, United Arab Emirates",
+          "location_city": "Dubai",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-12-01T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/clinical-quality-specialist-ndash-uae-national-5515388",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-5515388"
+        },
+        {
+          "title": "Electrical Engineer \u2013 Cable Trays, VFDs, DOL Starters & Disconnect Switches",
+          "company": "China Railway 18th Bureau Group,Dubai",
+          "location": "Dubai, United Arab Emirates",
+          "location_city": "Dubai",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-11-30T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/electrical-engineer-cable-trays-vfds-dol-starters-disconnect-switches-5515098",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-5515098"
+        },
+        {
+          "title": "Electrical Engineer \u2013 Power Distribution (ETAP / MCC / Power Compensation & Harmonic Filtering)",
+          "company": "China Railway 18th Bureau Group,Dubai",
+          "location": "Dubai, United Arab Emirates",
+          "location_city": "Dubai",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-11-30T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/electrical-engineer-power-distribution-etap-mcc-power-compensation-harmonic-filtering-5515090",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-5515090"
+        },
+        {
+          "title": "Electrical Engineer \u2013 Conduits, Trunking & Sockets",
+          "company": "China Railway 18th Bureau Group,Dubai",
+          "location": "Dubai, United Arab Emirates",
+          "location_city": "Dubai",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-11-30T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/electrical-engineer-conduits-trunking-sockets-5515071",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-5515071"
+        },
+        {
+          "title": "Electrical Engineer \u2013 Lighting & CBS",
+          "company": "China Railway 18th Bureau Group,Dubai",
+          "location": "Dubai, United Arab Emirates",
+          "location_city": "Dubai",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-11-30T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/electrical-engineer-lighting-cbs-5515070",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-5515070"
+        },
+        {
+          "title": "Electrical Engineer",
+          "company": "SOUTHWINGS INTERIORS LLC",
+          "location": "Dubai, United Arab Emirates",
+          "location_city": "Dubai",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": 3673.0,
+          "salary_max": 5509.0,
+          "salary_currency": "AED",
+          "salary_interval": "monthly",
+          "skills": null,
+          "posted_at": "2026-11-28T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/electrical-engineer-5514418",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-5514418"
+        },
+        {
+          "title": "QA engineer-civil",
+          "company": "China Railway 18th Bureau Group,Dubai",
+          "location": "Dubai, United Arab Emirates",
+          "location_city": "Dubai",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-11-17T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/qa-engineer-civil-5510725",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-5510725"
+        },
+        {
+          "title": "QA/QC Engineer Electrical",
+          "company": "China Railway 18th Bureau Group,Dubai",
+          "location": "Dubai, United Arab Emirates",
+          "location_city": "Dubai",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-11-17T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/qa-qc-engineer-electrical-5510744",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-5510744"
+        }
+      ]
+    },
+    {
+      "search_term": "SDET",
+      "location": "UAE",
+      "query_location": "UAE",
+      "hours_old": 720,
+      "elapsed_seconds": 45.86,
+      "jobs_returned": 1,
+      "stats": {
+        "sites_requested": [
+          "bayt",
+          "linkedin",
+          "indeed",
+          "glassdoor"
+        ],
+        "sites_run": [
+          "bayt",
+          "glassdoor"
+        ],
+        "sites_blocked": [
+          "indeed",
+          "linkedin"
+        ],
+        "sites_failed": [],
+        "requests": 4,
+        "jobs": 1,
+        "raw_rows": 1,
+        "by_site": {
+          "bayt": {
+            "site": "bayt",
+            "attempts": 1,
+            "requests": 1,
+            "raw_rows": 1,
+            "latency_ms": 3812,
+            "success": true,
+            "error": null,
+            "warnings": [],
+            "jobs": 1
+          },
+          "glassdoor": {
+            "site": "glassdoor",
+            "attempts": 3,
+            "requests": 3,
+            "raw_rows": 0,
+            "latency_ms": 45855,
+            "success": true,
+            "error": null,
+            "warnings": [],
+            "jobs": 0
+          }
+        },
+        "cancelled": false
+      },
+      "errors": {},
+      "blocked": {
+        "linkedin": "robots.txt disallows the endpoint JobSpy uses for this board",
+        "indeed": "robots.txt disallows the endpoint JobSpy uses for this board"
+      },
+      "ingestion": {
+        "jobs_created": 1,
+        "jobs_merged": 0,
+        "sources_created": 1,
+        "sources_updated": 0,
+        "skipped_missing_company": 0,
+        "ingest_errors": 0
+      },
+      "sample_jobs": [
+        {
+          "title": "Senior Quality Assurance Engineer \u2013 SDET",
+          "company": "Emirates",
+          "location": "Dubai, United Arab Emirates",
+          "location_city": "Dubai",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-12-06T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/senior-quality-assurance-engineer-sdet-75557801",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-75557801"
+        }
+      ]
+    },
+    {
+      "search_term": "Software Engineer",
+      "location": "Abu Dhabi",
+      "query_location": "Abu Dhabi, UAE",
+      "hours_old": 720,
+      "elapsed_seconds": 48.43,
+      "jobs_returned": 7,
+      "stats": {
+        "sites_requested": [
+          "bayt",
+          "linkedin",
+          "indeed",
+          "glassdoor"
+        ],
+        "sites_run": [
+          "bayt",
+          "glassdoor"
+        ],
+        "sites_blocked": [
+          "indeed",
+          "linkedin"
+        ],
+        "sites_failed": [
+          "glassdoor"
+        ],
+        "requests": 4,
+        "jobs": 7,
+        "raw_rows": 10,
+        "by_site": {
+          "bayt": {
+            "site": "bayt",
+            "attempts": 1,
+            "requests": 1,
+            "raw_rows": 10,
+            "latency_ms": 1192,
+            "success": true,
+            "error": null,
+            "warnings": [],
+            "jobs": 7
+          },
+          "glassdoor": {
+            "site": "glassdoor",
+            "attempts": 3,
+            "requests": 3,
+            "raw_rows": 0,
+            "latency_ms": 48426,
+            "success": false,
+            "error": "Failed to perform, curl: (28) Connection timed out after 15000 milliseconds. See https://curl.se/libcurl/c/libcurl-errors.html first for more details.",
+            "warnings": [],
+            "jobs": 0
+          }
+        },
+        "cancelled": false
+      },
+      "errors": {
+        "glassdoor": "Failed to perform, curl: (28) Connection timed out after 15000 milliseconds. See https://curl.se/libcurl/c/libcurl-errors.html first for more details."
+      },
+      "blocked": {
+        "linkedin": "robots.txt disallows the endpoint JobSpy uses for this board",
+        "indeed": "robots.txt disallows the endpoint JobSpy uses for this board"
+      },
+      "ingestion": {
+        "jobs_created": 7,
+        "jobs_merged": 0,
+        "sources_created": 7,
+        "sources_updated": 0,
+        "skipped_missing_company": 0,
+        "ingest_errors": 0
+      },
+      "sample_jobs": [
+        {
+          "title": "Java Technical Lead",
+          "company": "InnovaziT (A Happiest Minds company)",
+          "location": "Abu Dhabi, United Arab Emirates",
+          "location_city": "Abu Dhabi",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-12-07T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/java-technical-lead-5516681",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-5516681"
+        },
+        {
+          "title": "Backend Developer",
+          "company": "InnovaziT (A Happiest Minds company)",
+          "location": "Abu Dhabi, United Arab Emirates",
+          "location_city": "Abu Dhabi",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-12-07T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/backend-developer-5516679",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-5516679"
+        },
+        {
+          "title": "Senior Backend Engineer",
+          "company": "Michael Page",
+          "location": "Abu Dhabi, United Arab Emirates",
+          "location_city": "Abu Dhabi",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-11-17T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/senior-backend-engineer-5510699",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-5510699"
+        },
+        {
+          "title": "Senior Engineer - Multi-Robot Systems Software Development & Simulation (m/f/d)",
+          "company": "Halian",
+          "location": "Abu Dhabi, United Arab Emirates",
+          "location_city": "Abu Dhabi",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-11-17T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/senior-engineer-multi-robot-systems-software-development-simulation-m-f-d-75434838",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-75434838"
+        },
+        {
+          "title": "Senior Software Developer - Flight Controller (m/f/d)",
+          "company": "Halian",
+          "location": "Abu Dhabi, United Arab Emirates",
+          "location_city": "Abu Dhabi",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-11-17T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/senior-software-developer-flight-controller-m-f-d-75435475",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-75435475"
+        },
+        {
+          "title": "Senior Software Engineer \u2013 Embedded Security & Tamper Protection (m/f/d)",
+          "company": "Halian",
+          "location": "Abu Dhabi, United Arab Emirates",
+          "location_city": "Abu Dhabi",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-11-17T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/senior-software-engineer-embedded-security-tamper-protection-m-f-d-75434842",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-75434842"
+        },
+        {
+          "title": "Senior Software Engineer \u2013 Mission Computing (m/f/d)",
+          "company": "Halian",
+          "location": "Abu Dhabi, United Arab Emirates",
+          "location_city": "Abu Dhabi",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-11-17T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/senior-software-engineer-mission-computing-m-f-d-75434891",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-75434891"
+        }
+      ]
+    },
+    {
+      "search_term": "Python Developer",
+      "location": "Dubai",
+      "query_location": "Dubai, UAE",
+      "hours_old": 720,
+      "elapsed_seconds": 48.75,
+      "jobs_returned": 7,
+      "stats": {
+        "sites_requested": [
+          "bayt",
+          "linkedin",
+          "indeed",
+          "glassdoor"
+        ],
+        "sites_run": [
+          "bayt",
+          "glassdoor"
+        ],
+        "sites_blocked": [
+          "indeed",
+          "linkedin"
+        ],
+        "sites_failed": [
+          "glassdoor"
+        ],
+        "requests": 6,
+        "jobs": 7,
+        "raw_rows": 10,
+        "by_site": {
+          "glassdoor": {
+            "site": "glassdoor",
+            "attempts": 3,
+            "requests": 3,
+            "raw_rows": 0,
+            "latency_ms": 46752,
+            "success": false,
+            "error": "location 'Dubai, UAE' not found",
+            "warnings": [],
+            "jobs": 0
+          },
+          "bayt": {
+            "site": "bayt",
+            "attempts": 3,
+            "requests": 3,
+            "raw_rows": 10,
+            "latency_ms": 48752,
+            "success": true,
+            "error": null,
+            "warnings": [],
+            "jobs": 7
+          }
+        },
+        "cancelled": false
+      },
+      "errors": {
+        "glassdoor": "location 'Dubai, UAE' not found"
+      },
+      "blocked": {
+        "linkedin": "robots.txt disallows the endpoint JobSpy uses for this board",
+        "indeed": "robots.txt disallows the endpoint JobSpy uses for this board"
+      },
+      "ingestion": {
+        "jobs_created": 7,
+        "jobs_merged": 0,
+        "sources_created": 7,
+        "sources_updated": 0,
+        "skipped_missing_company": 0,
+        "ingest_errors": 0
+      },
+      "sample_jobs": [
+        {
+          "title": "Application Lead - Digital Engineering | Corporate Services | GTDP",
+          "company": "Al Futtaim Group",
+          "location": "Dubai, United Arab Emirates",
+          "location_city": "Dubai",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-12-16T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/application-lead-digital-engineering-corporate-services-gtdp-5514243",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-5514243"
+        },
+        {
+          "title": "Principal Forward Deployed Engineer",
+          "company": "Uipath",
+          "location": "Dubai, United Arab Emirates",
+          "location_city": "Dubai",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-12-15T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/principal-forward-deployed-engineer-75673966",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-75673966"
+        },
+        {
+          "title": "Senior Software Engineer - IT",
+          "company": "FlyDubai",
+          "location": "Dubai, United Arab Emirates",
+          "location_city": "Dubai",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-12-14T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/senior-software-engineer-it-75660575",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-75660575"
+        },
+        {
+          "title": "Senior Forward Deployed Engineer, AWS Forward Deployed Engineering",
+          "company": "Amazon Web Services EMEA Dubai FZ Branch",
+          "location": "Dubai, United Arab Emirates",
+          "location_city": "Dubai",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-12-11T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/senior-forward-deployed-engineer-aws-forward-deployed-engineering-75618444",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-75618444"
+        },
+        {
+          "title": "Backend Software Engineer Intern (Apply via link)",
+          "company": "Middlesex University Duba",
+          "location": "Dubai, United Arab Emirates",
+          "location_city": "Dubai",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-12-11T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/backend-software-engineer-intern-apply-via-link-75632058",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-75632058"
+        },
+        {
+          "title": "Software Sales Intern (Apply Via Link)",
+          "company": "Middlesex University Duba",
+          "location": "Dubai, United Arab Emirates",
+          "location_city": "Dubai",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": null,
+          "salary_max": null,
+          "salary_currency": null,
+          "salary_interval": null,
+          "skills": null,
+          "posted_at": "2026-12-11T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/software-sales-intern-apply-via-link-75645514",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-75645514"
+        },
+        {
+          "title": "Backend Developer",
+          "company": "Jigsaw HR Consultants",
+          "location": "Dubai, United Arab Emirates",
+          "location_city": "Dubai",
+          "workplace_type": null,
+          "employment_type": null,
+          "salary_min": 3673.0,
+          "salary_max": 5509.0,
+          "salary_currency": "AED",
+          "salary_interval": "monthly",
+          "skills": null,
+          "posted_at": "2026-11-30T00:00:00+00:00",
+          "url": "https://bayt.com/en/uae/jobs/backend-developer-5514867",
+          "apply_url": null,
+          "provider": "jobspy",
+          "board": "bayt",
+          "external_id": "bayt-5514867"
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "queries": 4,
+    "jobs_returned": 25,
+    "jobs_created": 25,
+    "jobs_merged": 0,
+    "sources_created": 25,
+    "skipped_missing_company": 0,
+    "ingest_errors": 0,
+    "requests": 18,
+    "seconds": 195.54,
+    "canonical_jobs": 25,
+    "canonical_sources": 25,
+    "by_site": {
+      "bayt": {
+        "requests": 6,
+        "jobs": 25,
+        "failures": 0,
+        "blocked_queries": 0,
+        "queries_succeeded": 4
+      },
+      "glassdoor": {
+        "requests": 12,
+        "jobs": 0,
+        "failures": 3,
+        "blocked_queries": 0,
+        "queries_succeeded": 1
+      },
+      "linkedin": {
+        "requests": 0,
+        "jobs": 0,
+        "failures": 0,
+        "blocked_queries": 4,
+        "queries_succeeded": 0
+      },
+      "indeed": {
+        "requests": 0,
+        "jobs": 0,
+        "failures": 0,
+        "blocked_queries": 4,
+        "queries_succeeded": 0
+      }
+    }
+  },
+  "limitations": [
+    "Only public, robots-allowed boards were queried; blocked boards are reported with the reason and made no requests.",
+    "JobSpy results depend on public search pages; zero or partial results are reported as observed.",
+    "The in-memory PoC database is isolated from the operator database; no live data was modified.",
+    "No login-walled pages, CAPTCHA solving or authenticated scraping was used."
+  ]
+}

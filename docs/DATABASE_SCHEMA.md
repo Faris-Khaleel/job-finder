@@ -160,10 +160,72 @@ One row per check, never overwritten.
 
 ### `job_openings`
 
-`id`, `company_id`, `title`, `department`, `location`, `url`, `source`
-(`greenhouse`, `lever`, `ashby`, `pinpoint`, `careers_page`), `posted_at`,
-`is_active` (indexed), `last_seen_at`, `raw` json.
-Unique on `(company_id, url)`.
+Canonical role a person applies to. `id`, `company_id`, `title`, `department`,
+`location`, `location_city`, `location_country`, `url`, `source`, `provider`,
+`board`, `external_id`, `description`, `workplace_type`, `employment_type`,
+`seniority`, `salary_min`, `salary_max`, `salary_currency`, `salary_interval`,
+`skills` json, `experience_range`, `posted_at`, `expires_at`,
+`relevance_score`/`relevance_breakdown`, `is_active`, `last_seen_at`, `raw`.
+Unique on `(company_id, url)`. Distinct roles/cities are never merged.
+
+### `job_sources`
+
+One provider record per posting, preserving provenance: `id`, `job_id`,
+`provider`, `board`, `external_id`, `url`, `apply_url`, `title`,
+`company_name`, `location`, `posted_at`, `expires_at`, `is_active`,
+`first_seen_at`, `last_seen_at`, `raw` json.
+Unique on `(provider, board, external_id)` and `(provider, url)`.
+
+## Candidate matching and application tracking
+
+### `candidate_profiles`
+
+Job-seeker preferences used by deterministic matching: `name` unique, `summary`,
+`current_title`, `positions`, `years_experience`, `target_titles`,
+`target_locations`, `target_countries`, `work_modes`, `employment_types`,
+`industries`, `skills`, salary fields, `work_authorization`,
+`requires_sponsorship`, `excluded_titles`, `excluded_keywords`,
+`excluded_companies`, `min_match_score`, `is_active`, `notes`.
+
+### `candidate_cvs`
+
+`profile_id`, `name`, `version`, `file_path`, `summary`, `target_roles`,
+`keywords`, `skills`, `is_default`, `is_active`, `notes`.
+Unique on `(profile_id, name)`.
+
+### `job_matches`
+
+One row per `(job_id, profile_id)`: `score` 0–100, `matching_skills`,
+`missing_skills`, `disqualifiers`, `reasons`, `breakdown` json (component
+scores/weights, threshold, optional LLM adjustment), `recommended_cv_id`,
+`scoring_version`, `llm_used`, `scored_at`.
+
+### `job_contacts`
+
+`job_id`, `person_id`, `role_type` (`hiring_manager`, `internal_recruiter`,
+`agency_recruiter`, `employee`, `other`), `relevance_score`, `confidence`,
+`reasons`, `breakdown`, `status`, `scored_at`.
+Unique on `(job_id, person_id)`.
+
+### `job_applications`
+
+Single application per job: `job_id` unique, `profile_id`, `cv_id`, `status`
+(one of the 12 lifecycle statuses), `notes`, `follow_up_at`, `applied_at`,
+`interview_at`, `last_contact_at`, `closed_at`, `created_by`.
+
+### `application_events`
+
+Append-only audit: `application_id`, `kind` (`created`, `status_change`,
+`update`, `note`, `contact_planned`, `contact_logged`, `contact_updated`),
+`from_status`, `to_status`, `note`, `payload` json, `occurred_at`,
+`created_by`.
+
+### `application_contacts`
+
+`application_id`, `person_id`, `contact_method_id`, `job_contact_id`,
+`role_type`, `channel`, `status` (`planned`, `contacted`, `responded`,
+`bounced`, `skipped`), `draft_text`, `notes`, `contacted_at`, `follow_up_at`.
+Unique on `(application_id, person_id, channel)` to refuse duplicate outreach.
 
 ### `hiring_signals`
 
@@ -197,6 +259,10 @@ Registry of where discovery can look.
 | min_confidence | default 0.55 |
 | budget_usd | optional cap |
 | scoring_config | json; may contain `weights` |
+| job_boards / job_search_terms | json arrays (campaign-driven board search) |
+| jobs_per_query | default 15 |
+| job_age_hours / min_job_score | optional job freshness / score floor |
+| job_enrichment_enabled / contact_discovery_enabled | default true |
 | status | indexed, default `active` |
 | last_run_at / next_run_at | |
 
@@ -286,6 +352,14 @@ changing settings does not require a redeploy.
 
 ## Migrations
 
-Alembic, one initial revision (`backend/alembic/versions/`). Run
-`alembic upgrade head` before starting the API or worker. Tests create the
-schema with `Base.metadata.create_all`.
+Alembic revisions live in `backend/alembic/versions/`:
+
+- `68c19454c515` — initial schema
+- `9f2a4c7d1e01` — person notes/approved_at
+- `a3b4c5d6e7f8` — unique task idempotency
+- `b7c8d9e0f1a2` — additive jobs, sources, candidate matching, contacts and
+  application tracking (verified upgrade → downgrade → upgrade on PostgreSQL)
+
+Run `alembic upgrade head` before starting the API or worker. The latest
+migration is additive and reversible; existing rows are untouched. Tests create
+the schema with `Base.metadata.create_all`. Total metadata tables: 29.

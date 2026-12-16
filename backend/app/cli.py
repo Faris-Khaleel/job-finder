@@ -102,6 +102,7 @@ def worker(
         try:
             now = time.monotonic()
             if now - last_reclaim > settings.worker_maintenance_seconds:
+                from app.services.automation import run_maintenance
                 from app.services.retention import purge_expired
                 from app.services.scheduler import schedule_due_campaigns
 
@@ -111,6 +112,18 @@ def worker(
                 scheduled = schedule_due_campaigns(db)
                 if scheduled:
                     console.print(f"scheduled {len(scheduled)} campaign run(s)")
+                maintenance = run_maintenance(db)
+                if (
+                    maintenance["expired_jobs"]
+                    or maintenance["followups_marked"]
+                    or maintenance["expired_applications"]
+                ):
+                    console.print(
+                        "maintenance: "
+                        f"{maintenance['expired_jobs']} expired job(s), "
+                        f"{maintenance['followups_marked']} follow-up(s) due, "
+                        f"{maintenance['pending_followups']} pending"
+                    )
                 purged = purge_expired(db)
                 if purged.people_deleted or purged.provider_usage_deleted:
                     console.print(
