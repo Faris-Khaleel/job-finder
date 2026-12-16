@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -452,20 +453,29 @@ def stage_enrich_company(db: Session, providers: ProviderBundle, task) -> StageR
         **(task.payload or {}),
         "page_urls": [(getattr(p, "page_type", "other"), p.url) for p in pages],
     }
-    db.flush()
-    return StageResult(
-        stats=stats,
-        next_tasks=[
+    payload = task.payload or {}
+    contact_discovery = payload.get("contact_discovery_enabled")
+    if contact_discovery is None:
+        campaign = _get_campaign(db, payload)
+        contact_discovery = campaign.contact_discovery_enabled if campaign else True
+    next_tasks: list[dict[str, Any]] = []
+    if contact_discovery:
+        next_tasks.append(
             {
                 "stage": "discover_people",
                 "task_type": "discover_people",
                 "company_id": company.id,
                 "payload": {
-                    "campaign_id": (task.payload or {}).get("campaign_id"),
+                    "campaign_id": payload.get("campaign_id"),
                     "page_urls": task.payload["page_urls"],
                 },
             }
-        ],
+        )
+    db.flush()
+    return StageResult(
+        stats=stats,
+        next_tasks=next_tasks,
+        note=None if contact_discovery else "contact discovery disabled by campaign",
     )
 
 
@@ -1343,12 +1353,19 @@ def stage_discover_job_listings(db: Session, providers: ProviderBundle, task) ->
     if providers.job_search is None:
         return StageResult(note="job search provider not configured")
 
+    # JobSpy calls cancel_check from its per-site worker threads. A SQLAlchemy
+    # Session is not thread-safe, so serialize these short reads with a lock.
+    cancel_lock = threading.Lock()
+
     def _cancelled() -> bool:
         if not getattr(task, "run_id", None):
             return False
-        return bool(
-            db.scalar(select(DiscoveryRun.cancel_requested).where(DiscoveryRun.id == task.run_id))
-        )
+        with cancel_lock:
+            return bool(
+                db.scalar(
+                    select(DiscoveryRun.cancel_requested).where(DiscoveryRun.id == task.run_id)
+                )
+            )
 
     outcome = discover_jobs_with_provider(
         db,
@@ -1380,6 +1397,11 @@ def stage_discover_job_listings(db: Session, providers: ProviderBundle, task) ->
         enrich_enabled = True
     if not stats.get("cancelled") and enrich_enabled and outcome.new_company_ids:
         cap = int(payload.get("max_enrich_companies") or 20)
+        contact_discovery = (
+            bool(campaign.contact_discovery_enabled)
+            if campaign is not None
+            else bool(payload.get("contact_discovery_enabled", True))
+        )
         for company_id in outcome.new_company_ids[: max(0, cap)]:
             next_tasks.append(
                 {
@@ -1388,6 +1410,7 @@ def stage_discover_job_listings(db: Session, providers: ProviderBundle, task) ->
                     "payload": {
                         **({"campaign_id": str(campaign.id)} if campaign else {}),
                         "source": "job_board_discovery",
+                        "contact_discovery_enabled": contact_discovery,
                     },
                 }
             )
@@ -1432,6 +1455,12 @@ def stage_score_jobs(db: Session, providers: ProviderBundle, task) -> StageResul
 
         llm = OllamaProvider()
 
+    threshold = payload.get("min_job_score")
+    if threshold is None and campaign is not None:
+        threshold = campaign.min_job_score
+    if threshold is not None:
+        threshold = float(threshold)
+
     totals = {"scored": 0, "passed": 0, "disqualified": 0}
     weighted_score = 0.0
     for profile in profiles:
@@ -1441,6 +1470,7 @@ def stage_score_jobs(db: Session, providers: ProviderBundle, task) -> StageResul
             job_ids=job_ids,
             llm=llm,
             limit=limit,
+            threshold=threshold,
             settings=settings,
         )
         for key in totals:

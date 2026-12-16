@@ -315,3 +315,22 @@ def test_expire_stale_jobs_deactivates_jobs_and_sources_idempotently(db: Session
     assert again == {"expired_jobs": 0, "expired_sources": 0}
     # Keep import used for explicit source checks.
     assert isinstance(old.job.sources[0], JobSource)
+
+
+def test_reused_source_attaches_company_to_a_second_campaign(db: Session) -> None:
+    first_campaign = Campaign(name="First campaign", target_country="United Arab Emirates")
+    second_campaign = Campaign(name="Second campaign", target_country="United Arab Emirates")
+    db.add_all([first_campaign, second_campaign])
+    db.flush()
+    record = _record()
+    first = ingest_job_record(db, record, campaign=first_campaign)
+    assert first is not None and first.company_created is True
+    second = ingest_job_record(db, record, campaign=second_campaign)
+    assert second is not None
+    assert second.job.id == first.job.id
+    assert second.created_job is False
+    assert second.created_source is False
+    links = db.scalars(
+        select(CampaignCompany).where(CampaignCompany.company_id == first.job.company_id)
+    ).all()
+    assert {link.campaign_id for link in links} == {first_campaign.id, second_campaign.id}

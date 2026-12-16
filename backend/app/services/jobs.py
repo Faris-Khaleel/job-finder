@@ -415,6 +415,9 @@ def ingest_job_record(
     if existing_source is not None:
         job = db.get(JobOpening, existing_source.job_id)
         if job is not None:
+            company = db.get(Company, job.company_id)
+            if company is not None:
+                _attach_to_campaign(db, campaign, company)
             _record_source_fields(existing_source, fields=fields, record=record, now=now)
             _merge_missing_fields(job, fields, record)
             job.last_seen_at = now

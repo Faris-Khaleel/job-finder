@@ -545,7 +545,9 @@ class ApplicationEvent(TimestampMixin, Base):
     to_status: Mapped[str | None] = mapped_column(String(40))
     note: Mapped[str | None] = mapped_column(Text)
     payload: Mapped[dict[str, Any] | None] = mapped_column(JSON)
-    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, index=True
+    )
     created_by: Mapped[str] = mapped_column(String(120), default="operator")
 
     application: Mapped[JobApplication] = relationship(back_populates="events")

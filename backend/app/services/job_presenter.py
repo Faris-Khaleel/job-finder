@@ -27,6 +27,7 @@ from app.models import (
     Person,
 )
 from app.services.job_contacts import eligible_email_methods, is_exportable_contact
+from app.services.suppression import email_suppressed
 
 
 def iso(value: datetime | None) -> str | None:
@@ -179,7 +180,10 @@ def job_contacts_payload(
         if person is None:
             continue
         methods = list(person.contact_methods or [])
-        exportable_available = any(is_exportable_contact(m) for m in methods)
+        exportable_available = not person.suppressed and any(
+            is_exportable_contact(m) and not email_suppressed(db, m.value, company=company)
+            for m in methods
+        )
         eligible = eligible_email_methods(db, person, company=company, require_approved=True)
         eligible.sort(
             key=lambda m: (
