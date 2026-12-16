@@ -38,6 +38,8 @@ export default async function CampaignsPage() {
                     <th>Campaign</th>
                     <th>Target</th>
                     <th>Titles</th>
+                    <th>Job boards</th>
+                    <th className="num">Per query</th>
                     <th className="num">Per co.</th>
                     <th className="num">Max co.</th>
                     <th className="num">Min conf.</th>
@@ -64,6 +66,15 @@ export default async function CampaignsPage() {
                         {(campaign.target_titles ?? []).slice(0, 3).join(", ") || "default"}
                         {(campaign.target_titles?.length ?? 0) > 3 ? "…" : ""}
                       </td>
+                      <td className="dim">
+                        {(campaign.job_boards ?? []).join(", ") || "default sites"}
+                        <div className="cell-sub">
+                          {campaign.job_search_terms?.length
+                            ? campaign.job_search_terms.slice(0, 2).join(", ")
+                            : "uses target titles"}
+                        </div>
+                      </td>
+                      <td className="num">{campaign.jobs_per_query}</td>
                       <td className="num">{campaign.contacts_per_company}</td>
                       <td className="num">{campaign.max_companies}</td>
                       <td className="num dim">{campaign.min_confidence.toFixed(2)}</td>

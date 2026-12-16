@@ -98,6 +98,22 @@ export function departmentShort(value: string): string {
   }
 }
 
+export function formatSalary(
+  min: number | null | undefined,
+  max: number | null | undefined,
+  currency: string | null | undefined,
+  interval: string | null | undefined,
+): string | null {
+  if (min == null && max == null) return null;
+  const fmt = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 0 });
+  const range = min != null && max != null
+    ? min === max
+      ? fmt(min)
+      : `${fmt(min)}–${fmt(max)}`
+    : fmt((min ?? max) as number);
+  return `${currency ? `${currency} ` : ""}${range}${interval ? ` / ${interval}` : ""}`;
+}
+
 export function classificationLabel(value: string | null): string {
   switch (value) {
     case "publicly_published":

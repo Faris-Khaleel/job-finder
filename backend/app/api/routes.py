@@ -877,7 +877,7 @@ def list_jobs(
     board: str = Query(""),
     workplace_type: str = Query(""),
     min_score: float | None = Query(default=None, ge=0, le=100),
-    active: bool | None = Query(default=True),
+    active: str = Query(default="true"),
     profile_id: uuid.UUID | None = None,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
@@ -885,6 +885,12 @@ def list_jobs(
 ) -> JobListOut:
     from app.services.job_presenter import job_base_payload, search_job_openings
 
+    active_norm = active.strip().lower()
+    active_filter: bool | None = (
+        None
+        if active_norm in {"all", "any", ""}
+        else active_norm in {"1", "true", "yes", "active"}
+    )
     rows, total = search_job_openings(
         db,
         query=q or query,
@@ -894,7 +900,7 @@ def list_jobs(
         board=board,
         workplace_type=workplace_type,
         min_score=min_score,
-        active=active,
+        active=active_filter,
         profile_id=profile_id,
         limit=limit,
         offset=offset,

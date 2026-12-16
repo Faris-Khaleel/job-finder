@@ -164,20 +164,32 @@ export default async function CompanyDetailPage({
                         <th>Department</th>
                         <th>Location</th>
                         <th>Source</th>
-                        <th>First seen</th>
+                        <th className="num">Score</th>
+                        <th>Posted</th>
                       </tr>
                     </thead>
                     <tbody>
                       {jobs.slice(0, 60).map((job) => (
                         <tr key={job.id}>
                           <td>
-                            <a className="link cell-title" href={job.url} target="_blank" rel="noreferrer">
+                            <Link href={`/jobs/${job.id}`} className="link cell-title">
                               {job.title}
-                            </a>
+                            </Link>
+                            <div className="cell-sub">
+                              {job.workplace_type ? `${titleCase(job.workplace_type)} · ` : ""}
+                              <a href={job.url} target="_blank" rel="noreferrer" className="link">
+                                posting
+                              </a>
+                            </div>
                           </td>
                           <td className="dim nowrap">{job.department ?? "—"}</td>
                           <td className="dim nowrap">{job.location ?? "—"}</td>
-                          <td className="mono faint nowrap">{job.source ?? "careers"}</td>
+                          <td className="mono faint nowrap">
+                            {job.board ?? job.provider ?? job.source ?? "careers"}
+                          </td>
+                          <td className="num">
+                            <Score value={job.relevance_score ?? 0} />
+                          </td>
                           <td className="dim nowrap">
                             <Time value={job.posted_at} />
                           </td>

@@ -53,6 +53,11 @@ export default async function CampaignDetailPage({
             >
               Export approved
             </a>
+            <RunButton
+              path={`/campaigns/${campaign.id}/discover-jobs`}
+              label="Discover jobs"
+              variant="secondary"
+            />
             <RunButton path={`/campaigns/${campaign.id}/run`} label="Run discovery" />
           </>
         }
@@ -176,6 +181,20 @@ export default async function CampaignDetailPage({
                 <dd>{campaign.keywords?.join(", ") || "—"}</dd>
                 <dt>Titles</dt>
                 <dd>{campaign.target_titles?.join(" · ") || "platform defaults"}</dd>
+                <dt>Job search terms</dt>
+                <dd>{campaign.job_search_terms?.join(" · ") || "uses target titles"}</dd>
+                <dt>Job boards</dt>
+                <dd>{campaign.job_boards?.join(" · ") || "default sites"}</dd>
+                <dt>Jobs per query</dt>
+                <dd>{campaign.jobs_per_query}</dd>
+                <dt>Max posting age</dt>
+                <dd>{campaign.job_age_hours ? `${campaign.job_age_hours} hours` : "provider default"}</dd>
+                <dt>Min job score</dt>
+                <dd>{campaign.min_job_score ?? "—"}</dd>
+                <dt>Job enrichment</dt>
+                <dd>{campaign.job_enrichment_enabled ? "enabled" : "disabled"}</dd>
+                <dt>Contact discovery</dt>
+                <dd>{campaign.contact_discovery_enabled ? "enabled" : "disabled"}</dd>
                 <dt>Status</dt>
                 <dd>{campaign.status}</dd>
                 <dt>Created</dt>

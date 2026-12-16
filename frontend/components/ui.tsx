@@ -140,6 +140,34 @@ export function RunBadge({ status }: { status: string }) {
   );
 }
 
+export function ApplicationStatusBadge({ status }: { status: string }) {
+  const tone =
+    status === "offer_received" || status === "interview_scheduled"
+      ? "ok"
+      : status === "applied" || status === "contacted_recruiter"
+        ? "info"
+        : status === "follow_up_required" || status === "ready_to_apply" || status === "shortlisted"
+          ? "warn"
+          : status === "rejected" || status === "not_relevant"
+            ? "bad"
+            : status === "expired" || status === "closed"
+              ? "neutral"
+              : "violet";
+  return <span className={`badge ${tone}`}>{status.replace(/_/g, " ")}</span>;
+}
+
+export function RoleBadge({ role }: { role: string }) {
+  const tone =
+    role === "hiring_manager"
+      ? "ok"
+      : role === "internal_recruiter"
+        ? "info"
+        : role === "agency_recruiter"
+          ? "violet"
+          : "neutral";
+  return <span className={`badge ${tone}`}>{role.replace(/_/g, " ")}</span>;
+}
+
 export function ErrorPanel({ message }: { message: string }) {
   const offline = message.startsWith("Cannot reach the API");
   return (
