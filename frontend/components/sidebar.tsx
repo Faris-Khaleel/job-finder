@@ -6,6 +6,7 @@ import {
   ActivityIcon,
   BuildingIcon,
   GridIcon,
+  SearchIcon,
   SettingsIcon,
   TargetIcon,
   UsersIcon,
@@ -16,6 +17,7 @@ const NAV = [
   { href: "/companies", label: "Companies", icon: BuildingIcon },
   { href: "/people", label: "People", icon: UsersIcon },
   { href: "/campaigns", label: "Campaigns", icon: TargetIcon },
+  { href: "/job-hunt", label: "Job hunt", icon: SearchIcon },
   { href: "/runs", label: "Discovery runs", icon: ActivityIcon },
   { href: "/settings", label: "Settings", icon: SettingsIcon },
 ];

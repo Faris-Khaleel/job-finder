@@ -61,11 +61,15 @@ test or the POC.
       pip-audit, frontend typecheck/build, npm audit, Playwright e2e.
 - [x] Structured JSON logging with run/task/stage ids wired for
       `leadforge serve`, `worker`, `run` and `purge`.
+- [x] Firecrawl Alexandria job hunt added to the dashboard: **Job hunt** page and
+      `GET /api/job-hunt` serving the CV-tuned report (10 strong fits, salary
+      benchmark, top-3 hiring executives with ownership confidence, activity
+      research, six email drafts).
 - [x] Tests: normalize, titles, scoring, email, people/affiliation, dedupe,
       queue idempotency, export gate, API smoke, SSRF, description cleaning,
       score-breakdown decoding, location parsing, title cleanup, retention,
       scheduler, rate limiting, metrics/logging, campaign attached-company
-      enqueueing, curated-campaign discovery. **99 passing.**
+      enqueueing, curated-campaign discovery, job-hunt report. **100 passing.**
 - [x] Ten-company POC with metrics; raw JSON committed.
 - [x] Dockerfiles, Compose (postgres, searxng, api, worker, web), `.env.example`,
       `.gitignore`.

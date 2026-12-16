@@ -5,6 +5,8 @@ import io
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, or_, select
@@ -230,6 +232,17 @@ def _provider_status(db: Session) -> list[ProviderStatus]:
             )
         )
     return out
+
+
+_JOB_HUNT_PATH = Path(__file__).resolve().parent.parent / "data" / "firecrawl_job_hunt.json"
+
+
+@protected.get("/job-hunt")
+def job_hunt() -> dict[str, Any]:
+    """Structured Firecrawl Alexandria job-hunt report shown on the Job hunt page."""
+    if not _JOB_HUNT_PATH.exists():
+        raise HTTPException(404, "job hunt report not loaded")
+    return json.loads(_JOB_HUNT_PATH.read_text(encoding="utf-8"))
 
 
 @protected.get("/overview", response_model=OverviewOut)

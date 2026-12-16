@@ -274,3 +274,128 @@ export interface Page<T> {
   page: number;
   page_size: number;
 }
+
+// --- Firecrawl job hunt report ---------------------------------------------
+
+export interface JobHuntFit {
+  rank: number;
+  company: string;
+  role: string;
+  location: string;
+  salary: string;
+  posted: string;
+  link: string;
+  why: string;
+}
+
+export interface JobHuntPayRow {
+  company: string;
+  role: string;
+  location: string;
+  salary: string;
+  posted: string;
+  link: string;
+}
+
+export interface JobHuntSalaryBenchmark {
+  role: string;
+  job_link: string;
+  median: string;
+  p25: string;
+  p75: string;
+  sample_size: number;
+  confidence_grade: string;
+  confidence_label: string;
+  reasons: string[];
+  takeaway: string;
+}
+
+export interface JobHuntExec {
+  name: string;
+  title: string;
+  linkedin: string;
+  confidence: string;
+  confidence_pct: number;
+  ownership: string;
+  email_verified: string;
+  email_notes: string;
+}
+
+export interface JobHuntCompany {
+  name: string;
+  domain: string;
+  role: string;
+  role_link: string;
+  note: string;
+  people: JobHuntExec[];
+}
+
+export interface JobHuntActivityItem {
+  kind: string;
+  date: string;
+  text: string;
+  url: string;
+  company_news: boolean;
+}
+
+export interface JobHuntActivity {
+  company: string;
+  person: string;
+  title: string;
+  linkedin: string;
+  recent_90d: boolean;
+  recent_note: string;
+  newest_own: { date: string; text: string; url: string; note: string };
+  x: string;
+  talks: string;
+  opt_out: string;
+  items: JobHuntActivityItem[];
+}
+
+export interface JobHuntDraft {
+  company: string;
+  person: string;
+  title: string;
+  hook_source: string;
+  hook_date: string;
+  subject: string;
+  body: string;
+}
+
+export interface JobHuntReport {
+  generated_at: string;
+  source: string;
+  credits_used: number;
+  credits_remaining: number;
+  profile: {
+    name: string;
+    headline: string;
+    location: string;
+    summary: string;
+    strengths: string[];
+    target_titles: string[];
+  };
+  campaign: {
+    location: string;
+    posted_within_days: number;
+    raw_hirebase_rows: number;
+    raw_blitzapi_rows: number;
+    unique_after_merge: number;
+    recruiters_skipped: string[];
+    note: string;
+  };
+  summary: {
+    strong_fits: number;
+    best_paying_known: number;
+    companies: number;
+    executives: number;
+    verified_emails: number;
+  };
+  strong_fits: JobHuntFit[];
+  best_paying: JobHuntPayRow[];
+  best_paying_note: string;
+  salary_benchmark: JobHuntSalaryBenchmark;
+  companies: JobHuntCompany[];
+  activity: JobHuntActivity[];
+  drafts: JobHuntDraft[];
+}

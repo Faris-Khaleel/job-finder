@@ -1090,3 +1090,69 @@ input[type="range"] {
     display: none;
   }
 }
+
+
+/* ------------------------------------------------------------- job hunt */
+
+.hunt-company,
+.hunt-exec,
+.hunt-draft {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 14px 16px;
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.hunt-exec + .hunt-exec,
+.hunt-draft + .hunt-draft,
+.hunt-company + .hunt-company {
+  margin-top: 12px;
+}
+
+.hunt-list {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.hunt-list li + li {
+  margin-top: 4px;
+}
+
+.hunt-meta {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.hunt-newest {
+  margin-top: 8px;
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.draft-subject {
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.draft-body {
+  margin: 8px 0 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--bg-raised);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

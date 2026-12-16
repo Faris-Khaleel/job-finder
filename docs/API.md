@@ -87,6 +87,14 @@ leadforge_http_responses_total{status="200"} 42
 HTTP counters reset on process start; the database gauges are read at scrape
 time.
 
+### `GET /api/job-hunt`
+
+Returns the CV-tuned Firecrawl Alexandria job-hunt report shown on the dashboard's
+**Job hunt** page: profile used, 10 strong job fits, best-paying rows, salary
+benchmark, top-3 companies with two executives each (ownership confidence,
+verified/unverified email status), executive activity research and ready-to-send
+email drafts. The data lives in `backend/app/data/firecrawl_job_hunt.json`.
+
 ### `GET /api/overview`
 
 Counts used by the dashboard: `companies`, `companies_uae`, `people`,

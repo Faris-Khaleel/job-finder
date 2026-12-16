@@ -109,3 +109,15 @@ def test_caller_key_does_not_mint_a_bucket_for_an_invalid_api_key() -> None:
     assert caller_key("made-up-key", "203.0.113.9", "the-real-key") == "ip:203.0.113.9"
     assert caller_key("the-real-key", "203.0.113.9", "the-real-key").startswith("key:")
     assert caller_key(None, "203.0.113.9", "the-real-key") == "ip:203.0.113.9"
+
+
+def test_job_hunt_endpoint_serves_firecrawl_report(client: TestClient) -> None:
+    response = client.get("/api/job-hunt")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["profile"]["name"] == "Faris Khaleel"
+    assert len(payload["strong_fits"]) == 10
+    assert len(payload["companies"]) == 3
+    assert len(payload["activity"]) == 6
+    assert len(payload["drafts"]) == 6
+    assert payload["salary_benchmark"]["confidence_grade"] == "Insufficient"

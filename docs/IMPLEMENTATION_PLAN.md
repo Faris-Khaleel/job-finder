@@ -63,7 +63,7 @@ Deliverables:
 MCP; retries do not duplicate rows; export contains only approved, eligible,
 non-suppressed people.
 
-**Status: done.** 99 tests pass. See `docs/ARCHITECTURE.md` and
+**Status: done.** 100 tests pass. See `docs/ARCHITECTURE.md` and
 `docs/DATABASE_SCHEMA.md`.
 
 ## Phase 3 — Dashboard
