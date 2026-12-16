@@ -153,9 +153,7 @@ def job_match_payload(match: JobMatch, profile_name: str | None = None) -> dict[
         "passed_threshold": bool(breakdown.get("passed_threshold")),
         "threshold": breakdown.get("threshold"),
         "disqualified": bool(match.disqualifiers),
-        "recommended_cv_id": str(match.recommended_cv_id)
-        if match.recommended_cv_id
-        else None,
+        "recommended_cv_id": str(match.recommended_cv_id) if match.recommended_cv_id else None,
         "recommended_cv": cv_payload(cv) if cv is not None else None,
         "scored_at": iso(match.scored_at),
     }
@@ -182,9 +180,7 @@ def job_contacts_payload(
             continue
         methods = list(person.contact_methods or [])
         exportable_available = any(is_exportable_contact(m) for m in methods)
-        eligible = eligible_email_methods(
-            db, person, company=company, require_approved=True
-        )
+        eligible = eligible_email_methods(db, person, company=company, require_approved=True)
         eligible.sort(
             key=lambda m: (
                 -_classification_rank(m.classification),
@@ -246,9 +242,7 @@ def job_detail_payload(db: Session, job: JobOpening) -> dict[str, Any]:
     company = db.get(Company, job.company_id) if job.company_id else None
     data = job_base_payload(db, job, company, include_description=True)
     sources = db.scalars(
-        select(JobSource)
-        .where(JobSource.job_id == job.id)
-        .order_by(JobSource.last_seen_at.desc())
+        select(JobSource).where(JobSource.job_id == job.id).order_by(JobSource.last_seen_at.desc())
     ).all()
     data["sources"] = [
         {
@@ -278,9 +272,9 @@ def job_detail_payload(db: Session, job: JobOpening) -> dict[str, Any]:
     data["matches"] = [job_match_payload(match, name) for match, name in match_rows]
     data["contacts"] = job_contacts_payload(db, job)
     app_rows = db.scalars(
-        select(JobApplication).where(JobApplication.job_id == job.id).order_by(
-            JobApplication.created_at.asc()
-        )
+        select(JobApplication)
+        .where(JobApplication.job_id == job.id)
+        .order_by(JobApplication.created_at.asc())
     ).all()
     data["applications"] = [application_payload(db, app) for app in app_rows]
     return data

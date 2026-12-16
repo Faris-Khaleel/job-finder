@@ -199,9 +199,7 @@ def _resolve_cv_for_profile(
             raise ApplicationError("CV not found")
     elif profile_id is not None:
         match = db.scalar(
-            select(JobMatch).where(
-                JobMatch.job_id == job_id, JobMatch.profile_id == profile_id
-            )
+            select(JobMatch).where(JobMatch.job_id == job_id, JobMatch.profile_id == profile_id)
         )
         resolved = (
             db.get(CandidateCV, match.recommended_cv_id)
@@ -335,9 +333,7 @@ def get_or_create_application(
     if existing is not None:
         return existing, False
     return (
-        create_application(
-            db, job=job, profile_id=profile_id, created_by=created_by
-        ),
+        create_application(db, job=job, profile_id=profile_id, created_by=created_by),
         True,
     )
 
@@ -364,9 +360,7 @@ def _apply_transition_metadata(
             application.interview_at = value
             changed["interview_at"] = value.isoformat() if value else None
     if cv is not _UNSET:
-        resolved = _resolve_cv_for_profile(
-            db, application.job_id, application.profile_id, cv
-        )
+        resolved = _resolve_cv_for_profile(db, application.job_id, application.profile_id, cv)
         new_id = resolved.id if resolved else None
         if new_id != application.cv_id:
             application.cv_id = new_id
@@ -485,9 +479,7 @@ def update_application(
             application.follow_up_at = value
             changed["follow_up_at"] = value.isoformat() if value else None
     if cv is not _UNSET:
-        resolved = _resolve_cv_for_profile(
-            db, application.job_id, application.profile_id, cv
-        )
+        resolved = _resolve_cv_for_profile(db, application.job_id, application.profile_id, cv)
         new_id = resolved.id if resolved else None
         if new_id != application.cv_id:
             application.cv_id = new_id
@@ -596,9 +588,7 @@ def record_application_contact(
             f"contact already recorded for person {person.id} via {channel}"
         )
     company = _job_company(db, application)
-    _validate_outreach_person(
-        db, person, company, require_approved=(status == "contacted")
-    )
+    _validate_outreach_person(db, person, company, require_approved=(status == "contacted"))
     method: ContactMethod | None
     if isinstance(contact_method, uuid.UUID):
         method = db.get(ContactMethod, contact_method)
@@ -656,9 +646,7 @@ def record_application_contact(
             "channel": channel,
             "status": status,
             "contact_method_id": str(resolved_method.id) if resolved_method else None,
-            "email_classification": resolved_method.classification
-            if resolved_method
-            else None,
+            "email_classification": resolved_method.classification if resolved_method else None,
         },
         created_by=created_by,
         occurred_at=at,
@@ -681,9 +669,7 @@ def update_application_contact(
         raise ApplicationError(f"unknown contact status '{new_status}'")
     current = contact.status or "planned"
     if new_status != current and new_status not in CONTACT_TRANSITIONS.get(current, set()):
-        raise InvalidTransitionError(
-            f"cannot move contact from '{current}' to '{new_status}'"
-        )
+        raise InvalidTransitionError(f"cannot move contact from '{current}' to '{new_status}'")
     application = db.get(JobApplication, contact.application_id)
     person = db.get(Person, contact.person_id)
     if application is None or person is None:
@@ -751,9 +737,7 @@ def update_application_contact(
     return contact
 
 
-def application_history(
-    db: Session, application_id: uuid.UUID
-) -> list[ApplicationEvent]:
+def application_history(db: Session, application_id: uuid.UUID) -> list[ApplicationEvent]:
     return list(
         db.scalars(
             select(ApplicationEvent)
@@ -921,9 +905,7 @@ def shortlisted_export(
                 continue
             if person.review_status != "approved" or person.outreach_status != "approved":
                 continue
-            emails = eligible_email_methods(
-                db, person, company=company, require_approved=True
-            )
+            emails = eligible_email_methods(db, person, company=company, require_approved=True)
             if not emails:
                 continue
             contacts_out.append(
@@ -951,9 +933,7 @@ def shortlisted_export(
                 }
             )
         application_contacts = db.scalars(
-            select(ApplicationContact).where(
-                ApplicationContact.application_id == application.id
-            )
+            select(ApplicationContact).where(ApplicationContact.application_id == application.id)
         ).all()
         records.append(
             {
@@ -1009,9 +989,7 @@ def shortlisted_export(
                         "person_id": str(c.person_id),
                         "channel": c.channel,
                         "status": c.status,
-                        "contacted_at": c.contacted_at.isoformat()
-                        if c.contacted_at
-                        else None,
+                        "contacted_at": c.contacted_at.isoformat() if c.contacted_at else None,
                     }
                     for c in application_contacts
                 ],

@@ -499,9 +499,7 @@ def search_jobs(
         return {
             "count": len(rows),
             "total": total,
-            "jobs": [
-                job_base_payload(db, job, company_obj) for job, company_obj in rows
-            ],
+            "jobs": [job_base_payload(db, job, company_obj) for job, company_obj in rows],
         }
     finally:
         db.close()
@@ -757,15 +755,11 @@ def find_job_hiring_managers(job_id: str) -> dict[str, Any]:
         if job is None:
             return {"error": "job not found"}
         contacts = job_contacts_payload(db, job)
-        managers = [
-            c for c in contacts if c["role_type"] == JobContactRole.HIRING_MANAGER.value
-        ]
+        managers = [c for c in contacts if c["role_type"] == JobContactRole.HIRING_MANAGER.value]
         internal = [
             c for c in contacts if c["role_type"] == JobContactRole.INTERNAL_RECRUITER.value
         ]
-        agency = [
-            c for c in contacts if c["role_type"] == JobContactRole.AGENCY_RECRUITER.value
-        ]
+        agency = [c for c in contacts if c["role_type"] == JobContactRole.AGENCY_RECRUITER.value]
         return {
             "job_id": str(job.id),
             "job_title": job.title,

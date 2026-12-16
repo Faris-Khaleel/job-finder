@@ -274,9 +274,12 @@ def map_jobspy_row(row: dict[str, Any], site: str) -> JobRecord | None:
     employment_type = None
     if employment_raw:
         normalized_employment = employment_raw.lower().replace(" ", "_")
-        employment_type = _EMPLOYMENT_TYPES.get(
-            normalized_employment, _EMPLOYMENT_TYPES.get(normalized_employment.replace("_", ""))
-        ) or employment_raw
+        employment_type = (
+            _EMPLOYMENT_TYPES.get(
+                normalized_employment, _EMPLOYMENT_TYPES.get(normalized_employment.replace("_", ""))
+            )
+            or employment_raw
+        )
 
     external_id = _clean_str(row.get("id"))
     posted_at = _parse_datetime(row.get("date_posted"))
@@ -590,9 +593,7 @@ class JobSpyJobProvider(JobSearchProvider):
                             warnings=warnings,
                         )
                     if attempts <= max_retries:
-                        self._sleep(
-                            self._backoff_seconds(attempts - 1), query.cancel_check
-                        )
+                        self._sleep(self._backoff_seconds(attempts - 1), query.cancel_check)
                         continue
                     break
                 jobs = self._filter_location(
@@ -769,9 +770,7 @@ class JobSpyJobProvider(JobSearchProvider):
             now = datetime.now(UTC)
             max_workers = max(1, int(self.settings.jobspy_max_concurrency))
             workers = min(max_workers, len(runnable))
-            with ThreadPoolExecutor(
-                max_workers=workers, thread_name_prefix="jobspy-site"
-            ) as pool:
+            with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="jobspy-site") as pool:
                 future_map = {
                     pool.submit(self._search_site, site, query, scrape_fn, now=now): site
                     for site in runnable

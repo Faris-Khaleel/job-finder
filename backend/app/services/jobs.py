@@ -206,9 +206,7 @@ def locations_compatible(job: JobOpening, fields: dict[str, Any]) -> bool:
     old_country = _canonical_country(
         job.location_country or ("United Arab Emirates" if find_uae_city(job.location) else None)
     )
-    return not (
-        new_country and old_country and new_country != old_country
-    )
+    return not (new_country and old_country and new_country != old_country)
 
 
 def _is_recent_active(
@@ -242,14 +240,8 @@ def _same_provider_conflict(
 ) -> bool:
     if not provider or not external_id:
         return False
-    stmt = select(JobSource).where(
-        JobSource.job_id == job_id, JobSource.provider == provider
-    )
-    stmt = (
-        stmt.where(JobSource.board == board)
-        if board
-        else stmt.where(JobSource.board.is_(None))
-    )
+    stmt = select(JobSource).where(JobSource.job_id == job_id, JobSource.provider == provider)
+    stmt = stmt.where(JobSource.board == board) if board else stmt.where(JobSource.board.is_(None))
     rows = db.scalars(stmt).all()
     return any(source.external_id and source.external_id != external_id for source in rows)
 
@@ -264,9 +256,7 @@ def _find_existing_canonical(
 ) -> JobOpening | None:
     urls = {fields["url"]}
     by_url = db.scalars(
-        select(JobOpening).where(
-            JobOpening.company_id == company.id, JobOpening.url.in_(urls)
-        )
+        select(JobOpening).where(JobOpening.company_id == company.id, JobOpening.url.in_(urls))
     ).first()
     if by_url:
         return by_url
@@ -340,9 +330,7 @@ def _source_lookup(
         source = db.scalar(stmt)
         if source:
             return source
-    return db.scalar(
-        select(JobSource).where(JobSource.provider == provider, JobSource.url == url)
-    )
+    return db.scalar(select(JobSource).where(JobSource.provider == provider, JobSource.url == url))
 
 
 def _record_source_fields(
@@ -412,9 +400,7 @@ def ingest_job_record(
     now = now or datetime.now(UTC)
     settings = get_settings()
     window = (
-        dedupe_window_days
-        if dedupe_window_days is not None
-        else settings.job_dedupe_window_days
+        dedupe_window_days if dedupe_window_days is not None else settings.job_dedupe_window_days
     )
     title = _clean_str(record.title, 255)
     url = canonicalize_job_url(record.url)

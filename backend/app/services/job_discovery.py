@@ -135,14 +135,8 @@ def build_job_search_plan(
     age_hours_raw = overrides.get("job_age_hours")
     if age_hours_raw is None and campaign is not None:
         age_hours_raw = campaign.job_age_hours
-    age_hours = (
-        settings.jobspy_max_age_days * 24
-        if age_hours_raw is None
-        else int(age_hours_raw)
-    )
-    max_queries = int(
-        overrides.get("max_queries") or settings.job_discovery_max_queries_per_run
-    )
+    age_hours = settings.jobspy_max_age_days * 24 if age_hours_raw is None else int(age_hours_raw)
+    max_queries = int(overrides.get("max_queries") or settings.job_discovery_max_queries_per_run)
     max_queries = max(1, max_queries)
     if not terms:
         return []
@@ -180,11 +174,7 @@ def _is_stale(
 ) -> bool:
     if record_posted_at is None or not max_age_hours:
         return False
-    posted = (
-        record_posted_at
-        if record_posted_at.tzinfo
-        else record_posted_at.replace(tzinfo=UTC)
-    )
+    posted = record_posted_at if record_posted_at.tzinfo else record_posted_at.replace(tzinfo=UTC)
     return posted < now - timedelta(hours=max_age_hours)
 
 
@@ -221,9 +211,7 @@ def discover_jobs_with_provider(
         outcome.note = "job search provider disabled (set JOBSPY_ENABLED=true)"
         return outcome
 
-    plan = build_job_search_plan(
-        campaign, settings=settings, overrides=overrides or {}
-    )
+    plan = build_job_search_plan(campaign, settings=settings, overrides=overrides or {})
     if not plan:
         outcome.note = "no job search terms configured"
         return outcome
@@ -263,9 +251,7 @@ def discover_jobs_with_provider(
             continue
 
         for key, message in (result.errors or {}).items():
-            outcome.errors[f"{item['search_term']}:{item['location']}:{key}"] = str(
-                message
-            )[:500]
+            outcome.errors[f"{item['search_term']}:{item['location']}:{key}"] = str(message)[:500]
             stats["errors"] += 1
         for key, message in (result.blocked or {}).items():
             outcome.blocked.setdefault(key, str(message)[:300])
@@ -312,9 +298,7 @@ def discover_jobs_with_provider(
     return outcome
 
 
-def campaign_job_ids(
-    db: Session, campaign_id: Any
-) -> list[Any]:
+def campaign_job_ids(db: Session, campaign_id: Any) -> list[Any]:
     from sqlalchemy import select
 
     from app.models import CampaignCompany

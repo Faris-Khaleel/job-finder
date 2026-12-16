@@ -311,9 +311,7 @@ def stage_discover_companies(db: Session, providers: ProviderBundle, task) -> St
         stats["enqueued"] += 1
         next_tasks.extend(_company_tasks(company, campaign))
 
-    if campaign and (
-        campaign.job_search_terms or campaign.target_titles or campaign.keywords
-    ):
+    if campaign and (campaign.job_search_terms or campaign.target_titles or campaign.keywords):
         next_tasks.append(
             {
                 "stage": "discover_job_listings",
@@ -1349,9 +1347,7 @@ def stage_discover_job_listings(db: Session, providers: ProviderBundle, task) ->
         if not getattr(task, "run_id", None):
             return False
         return bool(
-            db.scalar(
-                select(DiscoveryRun.cancel_requested).where(DiscoveryRun.id == task.run_id)
-            )
+            db.scalar(select(DiscoveryRun.cancel_requested).where(DiscoveryRun.id == task.run_id))
         )
 
     outcome = discover_jobs_with_provider(
@@ -1416,9 +1412,7 @@ def stage_score_jobs(db: Session, providers: ProviderBundle, task) -> StageResul
             profiles = [profile]
     if not profiles:
         profiles = list(
-            db.scalars(
-                select(CandidateProfile).where(CandidateProfile.is_active.is_(True))
-            ).all()
+            db.scalars(select(CandidateProfile).where(CandidateProfile.is_active.is_(True))).all()
         )
     if not profiles:
         return StageResult(stats={"profiles": 0, "scored": 0}, note="no active candidate profiles")
@@ -1498,9 +1492,7 @@ def stage_expire_jobs(db: Session, providers: ProviderBundle, task) -> StageResu
 
     payload = dict(task.payload or {})
     freshness = payload.get("freshness_days")
-    stats = expire_stale_jobs(
-        db, freshness_days=int(freshness) if freshness is not None else None
-    )
+    stats = expire_stale_jobs(db, freshness_days=int(freshness) if freshness is not None else None)
     stats["expired_applications"] = expire_applications_for_inactive_jobs(db)
     return StageResult(stats=stats)
 

@@ -153,22 +153,21 @@ def _person_is_manager(person: Person) -> bool:
         match = classify_title(person.current_title)
         if match.is_people_manager:
             return True
-    return bool(person.current_title and any(
-        token in strip_diacritics(person.current_title).lower()
-        for token in ("manager", "head", "director", "lead", "vp")
-    ))
+    return bool(
+        person.current_title
+        and any(
+            token in strip_diacritics(person.current_title).lower()
+            for token in ("manager", "head", "director", "lead", "vp")
+        )
+    )
 
 
-def classify_job_contact(
-    job: JobOpening, person: Person
-) -> tuple[str, float, str]:
+def classify_job_contact(job: JobOpening, person: Person) -> tuple[str, float, str]:
     """Return (role_type, role_fit 0-1, reason)."""
     department_match = job_department_matches(job, person.department)
     title_hit = ""
     if job.title and person.current_title:
-        job_words = {
-            w for w in strip_diacritics(job.title).lower().split() if len(w) >= 3
-        }
+        job_words = {w for w in strip_diacritics(job.title).lower().split() if len(w) >= 3}
         person_words = {
             w for w in strip_diacritics(person.current_title).lower().split() if len(w) >= 3
         }
@@ -218,9 +217,7 @@ def classify_job_contact(
     return JobContactRole.OTHER.value, 0.10, "different department from the posting"
 
 
-def _contactability(
-    db: Session, person: Person, company: Company | None
-) -> tuple[float, str]:
+def _contactability(db: Session, person: Person, company: Company | None) -> tuple[float, str]:
     methods = db.scalars(
         select(ContactMethod).where(
             ContactMethod.person_id == person.id, ContactMethod.type == "email"
@@ -229,8 +226,7 @@ def _contactability(
     exportable = [
         method
         for method in methods
-        if is_exportable_contact(method)
-        and not email_suppressed(db, method.value, company=company)
+        if is_exportable_contact(method) and not email_suppressed(db, method.value, company=company)
     ]
     approved = person.review_status == "approved" and person.outreach_status == "approved"
     if exportable and approved and not person.suppressed:
@@ -255,11 +251,19 @@ def score_job_contact(
     now = now or datetime.now(UTC)
     company = db.get(Company, job.company_id) if job.company_id else None
     role_type, role_fit, role_reason = classify_job_contact(job, person)
-    department_score = 1.0 if job_department_matches(job, person.department) else (
-        0.55 if person.department in _CORE_DEPARTMENTS and role_type in {
-            JobContactRole.HIRING_MANAGER.value,
-            JobContactRole.EMPLOYEE.value,
-        } else (0.55 if role_type == JobContactRole.INTERNAL_RECRUITER.value else 0.10)
+    department_score = (
+        1.0
+        if job_department_matches(job, person.department)
+        else (
+            0.55
+            if person.department in _CORE_DEPARTMENTS
+            and role_type
+            in {
+                JobContactRole.HIRING_MANAGER.value,
+                JobContactRole.EMPLOYEE.value,
+            }
+            else (0.55 if role_type == JobContactRole.INTERNAL_RECRUITER.value else 0.10)
+        )
     )
     seniority_score = _SENIORITY_WEIGHT.get(person.seniority, 0.30)
     contactability, contact_reason = _contactability(db, person, company)
@@ -282,10 +286,7 @@ def score_job_contact(
         for name in raw
     }
     score = round(
-        sum(
-            raw[name] * configured[name] / total_weight * 100.0
-            for name in raw
-        ),
+        sum(raw[name] * configured[name] / total_weight * 100.0 for name in raw),
         1,
     )
     reasons = [role_reason, contact_reason]
@@ -329,9 +330,7 @@ def _upsert_job_contact(
     now: datetime,
 ) -> JobContact:
     row = db.scalar(
-        select(JobContact).where(
-            JobContact.job_id == job.id, JobContact.person_id == person.id
-        )
+        select(JobContact).where(JobContact.job_id == job.id, JobContact.person_id == person.id)
     )
     if row is None:
         row = JobContact(

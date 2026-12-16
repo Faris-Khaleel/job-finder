@@ -36,12 +36,8 @@ def run_maintenance(
 ) -> dict[str, Any]:
     now = now or datetime.now(UTC)
     settings = settings or get_settings()
-    job_stats = expire_stale_jobs(
-        db, now=now, freshness_days=settings.job_freshness_days
-    )
-    expired_applications = expire_applications_for_inactive_jobs(
-        db, now=now, created_by=created_by
-    )
+    job_stats = expire_stale_jobs(db, now=now, freshness_days=settings.job_freshness_days)
+    expired_applications = expire_applications_for_inactive_jobs(db, now=now, created_by=created_by)
     followups_marked = mark_due_followups(db, now=now, created_by=created_by)
     pending = list_pending_followups(db, now=now, limit=500)
     summary: dict[str, Any] = {
@@ -73,9 +69,7 @@ def application_pipeline_counts(db: Session) -> dict[str, int]:
     from sqlalchemy import func, select
 
     rows = db.execute(
-        select(JobApplication.status, func.count(JobApplication.id)).group_by(
-            JobApplication.status
-        )
+        select(JobApplication.status, func.count(JobApplication.id)).group_by(JobApplication.status)
     ).all()
     return {str(status): int(count) for status, count in rows}
 

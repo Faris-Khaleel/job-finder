@@ -390,9 +390,7 @@ def overview(db: Session = Depends(get_db)) -> OverviewOut:
         .where(JobOpening.is_active.is_(True))
         .group_by(JobOpening.provider)
     ).all()
-    jobs_by_provider = {
-        (provider or "direct/ats"): int(count) for provider, count in provider_rows
-    }
+    jobs_by_provider = {(provider or "direct/ats"): int(count) for provider, count in provider_rows}
     candidate_profiles = db.scalar(select(func.count(CandidateProfile.id))) or 0
     applications = db.scalar(select(func.count(JobApplication.id))) or 0
     active_application_statuses = [
@@ -887,9 +885,7 @@ def list_jobs(
 
     active_norm = active.strip().lower()
     active_filter: bool | None = (
-        None
-        if active_norm in {"all", "any", ""}
-        else active_norm in {"1", "true", "yes", "active"}
+        None if active_norm in {"all", "any", ""} else active_norm in {"1", "true", "yes", "active"}
     )
     rows, total = search_job_openings(
         db,
@@ -997,9 +993,7 @@ def create_candidate_profile(
 
 
 @protected.get("/candidate-profiles/{profile_id}", response_model=CandidateProfileOut)
-def get_candidate_profile(
-    profile_id: uuid.UUID, db: Session = Depends(get_db)
-) -> CandidateProfile:
+def get_candidate_profile(profile_id: uuid.UUID, db: Session = Depends(get_db)) -> CandidateProfile:
     profile = db.get(CandidateProfile, profile_id)
     if profile is None:
         raise HTTPException(404, "candidate profile not found")
@@ -1171,9 +1165,7 @@ def create_application_route(
 
 
 @protected.get("/applications/contacts/{contact_id}", response_model=ApplicationContactOut)
-def get_application_contact(
-    contact_id: uuid.UUID, db: Session = Depends(get_db)
-) -> dict[str, Any]:
+def get_application_contact(contact_id: uuid.UUID, db: Session = Depends(get_db)) -> dict[str, Any]:
     from app.services.job_presenter import application_contact_payload
 
     contact = db.get(ApplicationContact, contact_id)

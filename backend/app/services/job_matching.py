@@ -150,9 +150,7 @@ def _build_skill_patterns() -> tuple[re.Pattern[str], dict[str, str]]:
         for alias in aliases:
             alias_map[alias.lower()] = display
     ordered = sorted(alias_map.items(), key=lambda item: (-len(item[0]), item[0]))
-    parts = [
-        rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])" for alias, _ in ordered
-    ]
+    parts = [rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])" for alias, _ in ordered]
     return re.compile("|".join(parts), re.IGNORECASE), alias_map
 
 
@@ -206,11 +204,56 @@ _SKILL_SYNONYMS: dict[str, str] = {
 }
 
 _STOPWORDS = {
-    "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "in", "is",
-    "it", "of", "on", "or", "that", "the", "to", "with", "we", "you", "your",
-    "will", "our", "this", "role", "job", "work", "team", "company", "years",
-    "experience", "strong", "good", "using", "plus", "etc", "per", "all",
-    "any", "can", "has", "have", "into", "not", "but", "who", "what", "their",
+    "a",
+    "an",
+    "and",
+    "are",
+    "as",
+    "at",
+    "be",
+    "by",
+    "for",
+    "from",
+    "in",
+    "is",
+    "it",
+    "of",
+    "on",
+    "or",
+    "that",
+    "the",
+    "to",
+    "with",
+    "we",
+    "you",
+    "your",
+    "will",
+    "our",
+    "this",
+    "role",
+    "job",
+    "work",
+    "team",
+    "company",
+    "years",
+    "experience",
+    "strong",
+    "good",
+    "using",
+    "plus",
+    "etc",
+    "per",
+    "all",
+    "any",
+    "can",
+    "has",
+    "have",
+    "into",
+    "not",
+    "but",
+    "who",
+    "what",
+    "their",
 }
 
 _EXPERIENCE_RANGE = re.compile(
@@ -380,9 +423,7 @@ def _skills_match(job_key: str, profile_key: str) -> bool:
     return bool(fuzz.token_set_ratio(job_key, profile_key) >= 93)
 
 
-def match_skills(
-    job_skills: list[str], profile_skills: list[str]
-) -> tuple[list[str], list[str]]:
+def match_skills(job_skills: list[str], profile_skills: list[str]) -> tuple[list[str], list[str]]:
     matching: list[str] = []
     missing: list[str] = []
     profile_keys = [skill_key(skill) for skill in profile_skills]
@@ -403,9 +444,7 @@ def _contains_phrase(text: str, phrase: str, *, normalized: bool = False) -> boo
     return bool(re.search(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", haystack))
 
 
-def _title_component(
-    job_title: str, profile: CandidateProfile
-) -> tuple[float | None, str]:
+def _title_component(job_title: str, profile: CandidateProfile) -> tuple[float | None, str]:
     targets = [t for t in (profile.target_titles or []) if t and t.strip()]
     if not targets and profile.current_title:
         targets = [profile.current_title]
@@ -545,12 +584,8 @@ def _canonical_country(value: str | None) -> str | None:
 
 
 def _location_component(job: JobOpening, profile: CandidateProfile) -> tuple[float | None, str]:
-    target_locations = [
-        str(v).strip() for v in (profile.target_locations or []) if str(v).strip()
-    ]
-    target_countries = [
-        str(v).strip() for v in (profile.target_countries or []) if str(v).strip()
-    ]
+    target_locations = [str(v).strip() for v in (profile.target_locations or []) if str(v).strip()]
+    target_countries = [str(v).strip() for v in (profile.target_countries or []) if str(v).strip()]
     work_modes = [
         _normalize_work_mode(str(v)) for v in (profile.work_modes or []) if str(v).strip()
     ]
@@ -579,9 +614,7 @@ def _location_component(job: JobOpening, profile: CandidateProfile) -> tuple[flo
 
     target_has_uae = mentions_uae(target_text)
     target_country_canon = {
-        canonical
-        for c in target_countries
-        if (canonical := _canonical_country(c))
+        canonical for c in target_countries if (canonical := _canonical_country(c))
     }
     if not target_country_canon and target_has_uae:
         target_country_canon = {"united arab emirates"}
@@ -850,9 +883,7 @@ def _disqualifiers(
         if excluded_companies:
             company_norm = normalize_company_name(company.name)
             raw_names = {
-                normalize_name(str(v))
-                for v in (profile.excluded_companies or [])
-                if str(v).strip()
+                normalize_name(str(v)) for v in (profile.excluded_companies or []) if str(v).strip()
             }
             if (company_norm and company_norm in excluded_companies) or (
                 normalize_name(company.name) in raw_names
@@ -914,12 +945,14 @@ def _weighted_score(
             "detail": detail,
             "applicable": True,
         }
-    effective_weights = {
-        name: round(
-            max(0.0, configured_weights.get(name, 0.0)) / total_weight * 100.0, 2
-        )
-        for name in active
-    } if total_weight > 0 else {}
+    effective_weights = (
+        {
+            name: round(max(0.0, configured_weights.get(name, 0.0)) / total_weight * 100.0, 2)
+            for name in active
+        }
+        if total_weight > 0
+        else {}
+    )
     return round(_clamp(total / 100.0) * 100.0, 1), {
         "components": breakdown_components,
         "effective_weights": effective_weights,
@@ -1003,9 +1036,7 @@ def score_job_for_profile(
     breakdown["job_skills"] = job_skills
 
     hard_disqualifiers = _disqualifiers(db, job, profile, company, now=now)
-    cv, cv_details = recommend_cv(
-        job, profile, cvs, job_skills, profile_skill_keys
-    )
+    cv, cv_details = recommend_cv(job, profile, cvs, job_skills, profile_skill_keys)
     breakdown["recommended_cv"] = cv_details
 
     reasons: list[str] = []
@@ -1110,9 +1141,7 @@ def _maybe_llm_adjust(
             0,
             f"llm: {sign}{adjustment:g} from {base_score:.1f} ({reason or 'no reason given'})",
         )
-    result.passed_threshold = (
-        not result.disqualified and result.score >= result.threshold
-    )
+    result.passed_threshold = not result.disqualified and result.score >= result.threshold
     result.breakdown["passed_threshold"] = result.passed_threshold
 
 
@@ -1126,9 +1155,7 @@ def persist_job_match(
 ) -> JobMatch:
     now = now or datetime.now(UTC)
     match = db.scalar(
-        select(JobMatch).where(
-            JobMatch.job_id == job.id, JobMatch.profile_id == profile.id
-        )
+        select(JobMatch).where(JobMatch.job_id == job.id, JobMatch.profile_id == profile.id)
     )
     if match is None:
         match = JobMatch(job_id=job.id, profile_id=profile.id)
@@ -1183,9 +1210,7 @@ def score_job_for_profiles(
     settings = settings or get_settings()
     if profiles is None:
         profiles = list(
-            db.scalars(
-                select(CandidateProfile).where(CandidateProfile.is_active.is_(True))
-            ).all()
+            db.scalars(select(CandidateProfile).where(CandidateProfile.is_active.is_(True))).all()
         )
     matches: list[JobMatch] = []
     for profile in profiles:
