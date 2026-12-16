@@ -225,16 +225,40 @@ def stage_discover_companies(db: Session, providers: ProviderBundle, task) -> St
         extra_queries=(campaign.company_filters or {}).get("extra_queries") if campaign else None,
     )
 
-    discovery = SearchEngineCompanyDiscovery(
-        providers.search, usage_recorder=providers.search.usage_recorder, run_id=task.run_id
-    )
-    candidates = discovery.discover(criteria)
-    stats["queries"] = len(discovery.build_queries(criteria))
-    stats["candidates"] = len(candidates)
-
     campaign_limit = campaign.max_companies if campaign else 25
     next_tasks: list[dict[str, Any]] = []
     enqueued_ids: set[Any] = set()
+
+    # A campaign that already has companies attached (seeded, hand-picked or
+    # discovered earlier) runs those companies. Search discovery is only a
+    # cold-start fallback: for a curated campaign it mostly returns job boards
+    # and listicles, which used to fill the run with junk companies.
+    attached: list[Company] = []
+    if campaign:
+        attached = (
+            db.execute(
+                select(Company)
+                .join(CampaignCompany, CampaignCompany.company_id == Company.id)
+                .where(CampaignCompany.campaign_id == campaign.id)
+                .order_by(CampaignCompany.added_at)
+            )
+            .scalars()
+            .all()
+        )
+        stats["attached_companies"] = len(attached)
+
+    if attached or (
+        campaign and campaign.company_filters and campaign.company_filters.get("no_discovery")
+    ):
+        candidates = []
+    else:
+        discovery = SearchEngineCompanyDiscovery(
+            providers.search, usage_recorder=providers.search.usage_recorder, run_id=task.run_id
+        )
+        candidates = discovery.discover(criteria)
+        stats["queries"] = len(discovery.build_queries(criteria))
+        stats["candidates"] = len(candidates)
+
     for candidate in candidates:
         if stats["enqueued"] >= campaign_limit:
             break
@@ -268,34 +292,18 @@ def stage_discover_companies(db: Session, providers: ProviderBundle, task) -> St
                         campaign_id=campaign.id, company_id=company.id, status="discovered"
                     )
                 )
-
         stats["enqueued"] += 1
         enqueued_ids.add(company.id)
         next_tasks.extend(_company_tasks(company, campaign))
 
-    # A campaign can run on companies that are already attached to it (seeded,
-    # hand-picked, or discovered in an earlier run). Search discovery has poor
-    # recall, so without this a scheduled campaign would process nothing.
-    if campaign:
-        attached = (
-            db.execute(
-                select(Company)
-                .join(CampaignCompany, CampaignCompany.company_id == Company.id)
-                .where(CampaignCompany.campaign_id == campaign.id)
-                .order_by(CampaignCompany.added_at)
-            )
-            .scalars()
-            .all()
-        )
-        stats["attached_companies"] = len(attached)
-        for company in attached:
-            if stats["enqueued"] >= campaign_limit:
-                break
-            if company.id in enqueued_ids:
-                continue
-            enqueued_ids.add(company.id)
-            stats["enqueued"] += 1
-            next_tasks.extend(_company_tasks(company, campaign))
+    for company in attached:
+        if stats["enqueued"] >= campaign_limit:
+            break
+        if company.id in enqueued_ids:
+            continue
+        enqueued_ids.add(company.id)
+        stats["enqueued"] += 1
+        next_tasks.extend(_company_tasks(company, campaign))
 
     db.flush()
     return StageResult(stats=stats, next_tasks=next_tasks)

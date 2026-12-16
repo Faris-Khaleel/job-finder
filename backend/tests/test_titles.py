@@ -90,3 +90,29 @@ def test_custom_targets_and_hr_synonyms_survive_the_department_gate() -> None:
     assert not matches_target_title(
         "Engineering And Maintenance Manager", ["Engineering Manager", "Head of Product"]
     )
+
+
+def test_titles_from_faris_cv_match_a_cv_tuned_campaign() -> None:
+    targets = [
+        "Senior QA Engineer",
+        "QA Automation Engineer",
+        "SDET",
+        "Integration Engineer",
+        "API Integration Engineer",
+        "AI QA Engineer",
+        "Model Validation Engineer",
+    ]
+    for title in [
+        "Senior QA Integration Engineer",
+        "Senior API Integration Engineer",
+        "Senior AI QA & Model Validation Engineer",
+        "Senior Integration & QA Automation Engineer",
+        "QA Automation Engineer",
+        "SDET",
+        "Software Development Engineer in Test",
+        "Integration Engineer",
+        "API Integration Engineer",
+        "AI QA Engineer",
+    ]:
+        assert matches_target_title(title, targets), title
+    assert not matches_target_title("Engineering And Maintenance Manager at talabat", targets)

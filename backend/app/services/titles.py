@@ -228,7 +228,65 @@ TITLE_SYNONYMS: dict[str, list[str]] = {
     "head of qa": ["head of qa", "head of quality", "head of quality assurance"],
     "qa manager": ["qa manager", "quality assurance manager", "quality manager"],
     "test manager": ["test manager", "testing manager"],
-    "qa lead": ["qa lead", "quality assurance lead", "test lead"],
+    "qa lead": ["qa lead", "lead qa engineer", "quality assurance lead", "test lead"],
+    "qa engineer": [
+        "qa engineer",
+        "quality engineer",
+        "quality assurance engineer",
+        "qa integration engineer",
+        "qa automation engineer",
+        "test automation engineer",
+    ],
+    "qa automation engineer": [
+        "qa automation engineer",
+        "test automation engineer",
+        "automation qa engineer",
+        "qa integration engineer",
+    ],
+    "sdet": [
+        "sdet",
+        "software development engineer in test",
+        "software development engineer in testing",
+        "test automation engineer",
+    ],
+    "integration engineer": [
+        "integration engineer",
+        "api integration engineer",
+        "integration developer",
+        "technical integration engineer",
+    ],
+    "api integration engineer": [
+        "api integration engineer",
+        "integration engineer",
+        "api engineer",
+    ],
+    "api engineer": ["api engineer", "api platform engineer", "api integration engineer"],
+    "ai qa engineer": [
+        "ai qa engineer",
+        "ai qa",
+        "ai quality engineer",
+        "ai test engineer",
+        "model validation engineer",
+        "llm evaluation engineer",
+        "ai model validation engineer",
+    ],
+    "model validation engineer": [
+        "model validation engineer",
+        "ai qa engineer",
+        "ai model validation engineer",
+        "llm evaluation engineer",
+    ],
+    "test automation engineer": [
+        "test automation engineer",
+        "qa automation engineer",
+        "automation qa engineer",
+        "sdet",
+    ],
+    "software development engineer in test": [
+        "software development engineer in test",
+        "sdet",
+        "test automation engineer",
+    ],
     "test automation manager": ["test automation manager", "automation qa manager"],
     "director of quality engineering": [
         "director of quality engineering",
@@ -290,6 +348,7 @@ TARGET_DEPARTMENTS = {
 
 _MATCH_ALIASES: dict[str, tuple[str, ...]] = {
     "qa": ("qa", "quality", "testing", "test", "sdet"),
+    "ai": ("ai", "artificial intelligence", "ml", "machine learning", "llm"),
     "engineering": (
         "engineering",
         "software",

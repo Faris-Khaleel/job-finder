@@ -65,7 +65,7 @@ test or the POC.
       queue idempotency, export gate, API smoke, SSRF, description cleaning,
       score-breakdown decoding, location parsing, title cleanup, retention,
       scheduler, rate limiting, metrics/logging, campaign attached-company
-      enqueueing. **98 passing.**
+      enqueueing, curated-campaign discovery. **99 passing.**
 - [x] Ten-company POC with metrics; raw JSON committed.
 - [x] Dockerfiles, Compose (postgres, searxng, api, worker, web), `.env.example`,
       `.gitignore`.
@@ -103,8 +103,9 @@ test or the POC.
 - [x] Campaign selection has a configurable relevance floor
       (`MIN_RELEVANCE_SCORE`, default 35; per-campaign override in
       `scoring_config`) and unselected people are set `not_eligible`.
-- [x] Campaign runs enqueue companies already attached to the campaign, so a
-      run does not depend on search discovery finding them again.
+- [x] Campaign runs enqueue companies already attached to the campaign and
+      skip search discovery when any are attached, so a curated campaign does
+      not pull in job-board/listicle domains.
 - [x] Campaign `_get_campaign` converts payload string ids to UUIDs safely
       (previously failed on SQLite and relied on driver leniency on Postgres).
 

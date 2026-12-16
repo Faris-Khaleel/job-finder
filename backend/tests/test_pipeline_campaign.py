@@ -40,6 +40,7 @@ def test_campaign_run_enqueues_attached_companies_even_with_zero_search_recall(d
         payload={"campaign_id": str(campaign.id)},
     )
     result = stage_discover_companies(db, bundle, task)
+    assert result.stats["queries"] == 0
     assert result.stats["candidates"] == 0
     assert result.stats["attached_companies"] == 1
     assert result.stats["enqueued"] == 1

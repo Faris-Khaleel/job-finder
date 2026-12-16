@@ -191,7 +191,7 @@ docker-compose.yml
 ```bash
 cd backend
 .venv/bin/ruff check app tests scripts
-.venv/bin/python -m pytest -q              # 98 unit/API tests, in-memory SQLite
+.venv/bin/python -m pytest -q              # 99 unit/API tests, in-memory SQLite
 
 cd ../frontend
 npx tsc --noEmit && npm run build

@@ -176,9 +176,10 @@ Everything else is `inferred`. This is displayed verbatim in the UI.
   `weekly`, `monthly`). A campaign is due when `next_run_at` has passed, or on
   first sight when it has never run or its last run is older than the interval.
   A due campaign gets a run created with `triggered_by=scheduler` and its
-  `next_run_at` advances by one interval. `discover_companies` also enqueues
-  companies already attached to the campaign (`campaign_companies`), so a
-  campaign run does not depend on search discovery's poor recall.
+  `next_run_at` advances by one interval. `discover_companies` runs companies
+  already attached to the campaign (`campaign_companies`) and skips search
+  discovery when any are attached, so a curated campaign never fills up with
+  job-board/listicle domains returned by search.
 - **Retention.** See `docs/SECURITY.md` for the exact purge policy. People get
   `freshness_expires_at` when discovered; companies get it on enrichment. The
   worker tick calls `purge_expired`; `leadforge purge [--dry-run]` runs it
