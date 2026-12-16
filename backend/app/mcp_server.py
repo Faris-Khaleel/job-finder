@@ -677,7 +677,9 @@ def get_discovery_status(run_id: str = "", limit: int = 10) -> dict[str, Any]:
                 return {"error": "run not found"}
             return _run_payload(db, run)
         runs = db.scalars(
-            select(DiscoveryRun).order_by(DiscoveryRun.created_at.desc()).limit(min(limit, 50))
+            select(DiscoveryRun)
+            .order_by(DiscoveryRun.created_at.desc())
+            .limit(min(max(1, limit), 50))
         ).all()
         campaigns = db.scalars(
             select(Campaign).order_by(Campaign.created_at.desc()).limit(50)
@@ -891,7 +893,7 @@ def export_shortlisted_jobs(
     """
     if approved is not True:
         return _approval_error("export_shortlisted_jobs")
-    from app.services.applications import shortlisted_export
+    from app.services.applications import ApplicationError, shortlisted_export
 
     db = SessionLocal()
     try:
@@ -900,11 +902,14 @@ def export_shortlisted_jobs(
             pid = _uuid_or_none(profile_id)
             if pid is None:
                 return {"error": "profile_id must be a UUID"}
-        records = shortlisted_export(
-            db,
-            profile_id=pid,
-            statuses=set(statuses) if statuses else None,
-        )
+        try:
+            records = shortlisted_export(
+                db,
+                profile_id=pid,
+                statuses=set(statuses) if statuses else None,
+            )
+        except ApplicationError as exc:
+            return {"error": str(exc), "error_type": "application_error"}
         return {"approved_only": True, "count": len(records), "records": records}
     finally:
         db.close()

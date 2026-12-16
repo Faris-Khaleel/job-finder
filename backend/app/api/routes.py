@@ -1113,10 +1113,13 @@ def export_shortlisted_applications(
     statuses: str = Query(""),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    from app.services.applications import shortlisted_export
+    from app.services.applications import ApplicationStatusError, shortlisted_export
 
     status_set = {item.strip() for item in statuses.split(",") if item.strip()} or None
-    records = shortlisted_export(db, profile_id=profile_id, statuses=status_set)
+    try:
+        records = shortlisted_export(db, profile_id=profile_id, statuses=status_set)
+    except ApplicationStatusError as exc:
+        raise HTTPException(422, str(exc)) from exc
     return {"approved_only": True, "count": len(records), "records": records}
 
 

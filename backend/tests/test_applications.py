@@ -847,3 +847,13 @@ def test_application_apply_url_falls_back_to_raw_jobspy_payload(db: Session) -> 
     assert record["apply_url"] == "https://acme.ae/direct-apply"
     assert application_history(db, app.id)[0].kind == "created"
     assert isinstance(db.scalars(select(ApplicationEvent)).all()[0], ApplicationEvent)
+
+
+def test_application_event_table_indexes_match_migration() -> None:
+    indexes = {index.name for index in ApplicationEvent.__table__.indexes}
+    assert {
+        "ix_application_events_application_id",
+        "ix_application_events_kind",
+        "ix_application_events_occurred_at",
+        "ix_application_events_app_time",
+    } <= indexes

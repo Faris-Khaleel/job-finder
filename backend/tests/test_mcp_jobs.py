@@ -308,6 +308,11 @@ def test_mcp_application_tools_and_approval_gates(mcp_env: dict[str, str]) -> No
     assert [c["full_name"] for c in record["contacts"]] == ["Aisha Khan"]
     assert record["contacts"][0]["emails"][0]["email"] == "aisha@acme.ae"
     assert "inferred@acme.ae" not in str(exported)
+    bad_export = mcp_server.export_shortlisted_jobs(
+        profile_id=mcp_env["profile_id"], statuses=["ghosted"], approved=True
+    )
+    assert bad_export["error_type"] == "application_error"
+    assert "unknown application status" in bad_export["error"]
 
 
 def test_mcp_discovery_and_enrichment_tools_require_approval(mcp_env: dict[str, str]) -> None:

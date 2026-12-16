@@ -203,6 +203,7 @@ def test_job_listing_scoring_and_contacts_api(client: TestClient, db: Session) -
     )
     assert client.get("/api/jobs", params={"active": "false"}).json()["total"] == 0
     assert client.get("/api/jobs", params={"min_score": 99}).json()["total"] == 0
+    assert client.get("/api/jobs", params={"active": "all"}).json()["total"] == 1
 
     detail = client.get(f"/api/jobs/{seeded['job_id']}")
     assert detail.status_code == 200
@@ -400,6 +401,11 @@ def test_application_lifecycle_contacts_followups_and_export_api(
     after = client.get("/api/applications/export").json()
     assert after["count"] == 1
     assert after["records"][0]["contacts"] == []
+    contacts_after = client.get(f"/api/jobs/{job_id}/contacts").json()
+    aisha_after = next(row for row in contacts_after if row["full_name"] == "Aisha Khan")
+    assert aisha_after["emails"] == []
+    assert aisha_after["has_exportable_email"] is False
+    assert client.get("/api/applications/export", params={"statuses": "ghosted"}).status_code == 422
 
     overview = client.get("/api/overview").json()
     assert overview["applications"] == 1

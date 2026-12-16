@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -24,6 +25,7 @@ from app.pipeline.runner import create_run
 from app.pipeline.stages import (
     STAGES,
     stage_discover_job_listings,
+    stage_enrich_company,
     stage_expire_jobs,
     stage_score_job_contacts,
     stage_score_jobs,
@@ -34,6 +36,7 @@ from app.providers.base import (
     JobSearchQuery,
     JobSearchResult,
     ProviderHealth,
+    ScrapedPage,
 )
 from app.services.job_discovery import build_job_search_plan, discover_jobs_with_provider
 
@@ -244,7 +247,7 @@ def test_discover_jobs_respects_cancel_and_disabled_provider(db: Session) -> Non
 
 
 def test_discover_job_listings_stage_enqueues_scoring_and_company_enrichment(db: Session) -> None:
-    campaign = _campaign(db, job_enrichment_enabled=True)
+    campaign = _campaign(db, job_enrichment_enabled=True, contact_discovery_enabled=False)
     run = DiscoveryRun(campaign_id=campaign.id, status="running", stage="discover_job_listings")
     db.add(run)
     db.flush()
@@ -281,6 +284,7 @@ def test_discover_job_listings_stage_enqueues_scoring_and_company_enrichment(db:
     enrich = next(item for item in result.next_tasks if item["stage"] == "enrich_company")
     assert enrich["company_id"] is not None
     assert enrich["payload"]["campaign_id"] == str(campaign.id)
+    assert enrich["payload"]["contact_discovery_enabled"] is False
     assert len(db.scalars(select(JobOpening)).all()) == 2
 
     # Campaign without search config returns a clean note.
@@ -379,6 +383,22 @@ def test_score_jobs_and_contacts_stages(db: Session) -> None:
     assert contacts_result.stats["jobs"] == 1
     assert contacts_result.stats["contacts"] == 1
 
+    # Campaign min_job_score overrides the match threshold for the run.
+    campaign.min_job_score = 100.0
+    db.flush()
+    strict_result = stage_score_jobs(
+        db,
+        SimpleNamespace(settings=Settings(_env_file=None)),
+        _task(run.id, {"campaign_id": str(campaign.id)}),
+    )
+    assert strict_result.stats["scored"] == 1
+    assert strict_result.stats["passed"] == 0
+    db.refresh(match)
+    assert match.breakdown["threshold"] == 100.0
+    assert match.breakdown["passed_threshold"] is False
+    campaign.min_job_score = None
+    db.flush()
+
     # No active profiles is an honest no-op.
     profile.is_active = False
     db.flush()
@@ -418,3 +438,81 @@ def test_create_run_passes_custom_payload_for_adhoc_job_discovery(db: Session) -
     assert "score_jobs" in STAGES
     assert "score_job_contacts" in STAGES
     assert "expire_jobs" in STAGES
+
+
+class ThreadedCancelSearch(FakeJobSearch):
+    def search(self, query: JobSearchQuery) -> JobSearchResult:
+        self.queries.append(query)
+        if query.cancel_check is not None:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                results = list(pool.map(lambda _: query.cancel_check(), range(8)))
+            assert all(result is False for result in results)
+        return JobSearchResult(jobs=[_record()])
+
+
+def test_stage_cancel_check_is_safe_for_concurrent_provider_workers(db: Session) -> None:
+    campaign = _campaign(db, job_enrichment_enabled=False)
+    run = DiscoveryRun(campaign_id=campaign.id, status="running", stage="discover_job_listings")
+    db.add(run)
+    db.flush()
+    provider = ThreadedCancelSearch()
+    bundle = SimpleNamespace(
+        job_search=provider,
+        settings=Settings(_env_file=None, job_discovery_max_queries_per_run=1),
+    )
+    result = stage_discover_job_listings(
+        db,
+        bundle,
+        _task(run.id, {"campaign_id": str(campaign.id)}),
+    )
+    assert result.stats["jobs_new"] == 1
+    assert provider.queries and provider.queries[0].cancel_check is not None
+
+
+def test_enrich_company_respects_contact_discovery_flag(db: Session) -> None:
+    company = Company(
+        name="Acme Labs",
+        normalized_name="acme labs",
+        domain="acme.ae",
+        website_url="https://acme.ae",
+        status="discovered",
+    )
+    db.add(company)
+    db.flush()
+
+    html = (
+        '<html><head><title>Acme Labs</title><meta name="description" '
+        'content="Acme Labs builds reliable fintech software for UAE customers.">'
+        "</head><body><h1>Acme Labs</h1><p>Acme Labs builds software in Dubai.</p>"
+        '<a href="/about">About</a></body></html>'
+    )
+
+    def fetch(url: str) -> ScrapedPage:
+        return ScrapedPage(
+            url=url,
+            final_url=url,
+            status_code=200,
+            html=html,
+            text="Acme Labs builds reliable fintech software for UAE customers in Dubai.",
+            markdown="Acme Labs builds reliable fintech software for UAE customers in Dubai.",
+            links=["https://acme.ae/about"],
+        )
+
+    bundle = SimpleNamespace(
+        settings=Settings(_env_file=None, max_pages_per_company=0, freshness_days=30),
+        search=SimpleNamespace(usage_recorder=None),
+        fetch=fetch,
+    )
+    enabled = stage_enrich_company(
+        db,
+        bundle,
+        _task(company_id=company.id, payload={"contact_discovery_enabled": True}),
+    )
+    assert [task["stage"] for task in enabled.next_tasks] == ["discover_people"]
+    disabled = stage_enrich_company(
+        db,
+        bundle,
+        _task(company_id=company.id, payload={"contact_discovery_enabled": False}),
+    )
+    assert disabled.next_tasks == []
+    assert disabled.note == "contact discovery disabled by campaign"

@@ -1234,6 +1234,7 @@ def score_active_jobs(
     company_id: uuid.UUID | None = None,
     llm: Any | None = None,
     limit: int | None = None,
+    threshold: float | None = None,
     now: datetime | None = None,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
@@ -1267,6 +1268,7 @@ def score_active_jobs(
             profile,
             cvs=cvs,
             llm=llm,
+            threshold=threshold,
             now=now,
             settings=settings,
         )

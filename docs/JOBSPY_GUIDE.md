@@ -116,7 +116,10 @@ search configuration on a campaign (API, dashboard Campaign form, or MCP
   `AI Engineer`, `Python Developer`, `Backend Engineer`, `Full Stack Engineer`
 - `job_boards`: e.g. `["bayt"]`
 - `jobs_per_query`, `job_age_hours`, `min_job_score`,
-  `job_enrichment_enabled`, `contact_discovery_enabled`
+  `job_enrichment_enabled`, `contact_discovery_enabled` — `min_job_score` is
+  used as the pass threshold when scoring jobs in a campaign run;
+  `contact_discovery_enabled=false` skips enqueueing `discover_people` for
+  companies enriched from job discovery.
 
 Example API payload:
 
