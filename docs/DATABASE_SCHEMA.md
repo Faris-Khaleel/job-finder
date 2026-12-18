@@ -4,7 +4,7 @@ PostgreSQL 16 in production, SQLite in unit tests. All primary keys are UUIDs
 (`CHAR(32)` in SQLite, native `uuid` in PostgreSQL). Every mutable table has
 `created_at` and `updated_at` from `TimestampMixin` (append-only audit tables such as `evidence`, `provider_usage`, `contact_verifications` and `suppression_list` carry only their own event timestamp).
 
-21 tables, grouped by purpose:
+30 metadata tables, grouped by purpose (key relationships shown):
 
 ```
 companies ──< company_domains
@@ -189,9 +189,22 @@ Job-seeker preferences used by deterministic matching: `name` unique, `summary`,
 
 ### `candidate_cvs`
 
-`profile_id`, `name`, `version`, `file_path`, `summary`, `target_roles`,
-`keywords`, `skills`, `is_default`, `is_active`, `notes`.
-Unique on `(profile_id, name)`.
+`profile_id`, `name`, `version`, `file_path`, `content_md`, `source_path`,
+`summary`, `target_roles`, `keywords`, `skills`, `is_default`, `is_active`,
+`notes`. `content_md` holds the Markdown base CV imported from a local file;
+`source_path` records that file's original path. Unique on `(profile_id, name)`.
+
+### `job_cvs`
+
+Per-job tailored CVs, unique on `(job_id, profile_id)`. `base_cv_id`,
+`status` (`generated`/`failed`), `method` (`deterministic`/`ollama`), `model`,
+`content_md`, `file_path`, `matched_keywords`, `missing_keywords`,
+`matched_skills`, `fact_check` json (gate checks, unsupported terms, base and
+description sha256), `description_source`
+(`job_description`/`short_description`/`title_only`), `error`, `generated_at`.
+Stale rows are regenerated when the base CV or job description hash changes;
+`missing_keywords` records job terms the base CV does not support and are never
+written into the document.
 
 ### `job_matches`
 
@@ -359,7 +372,9 @@ Alembic revisions live in `backend/alembic/versions/`:
 - `a3b4c5d6e7f8` — unique task idempotency
 - `b7c8d9e0f1a2` — additive jobs, sources, candidate matching, contacts and
   application tracking (verified upgrade → downgrade → upgrade on PostgreSQL)
+- `c8d9e0f1a2b3` — additive `candidate_cvs.content_md`/`source_path` and
+  `job_cvs` tailored CV table (upgrade → downgrade → upgrade verified)
 
 Run `alembic upgrade head` before starting the API or worker. The latest
 migration is additive and reversible; existing rows are untouched. Tests create
-the schema with `Base.metadata.create_all`. Total metadata tables: 29.
+the schema with `Base.metadata.create_all`. Total metadata tables: 30.

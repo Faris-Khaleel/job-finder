@@ -17,6 +17,7 @@ import {
   Time,
 } from "@/components/ui";
 import { JobActions, StartApplicationButton } from "@/components/actions";
+import { TailoredCvPanel } from "@/components/tailored-cv";
 import { ExternalIcon } from "@/components/icons";
 
 export default async function JobDetailPage({
@@ -280,6 +281,12 @@ export default async function JobDetailPage({
                 />
               </div>
             </section>
+
+            <TailoredCvPanel
+              jobId={job.id}
+              profileId={bestMatch?.profile_id ?? null}
+              cv={job.tailored_cvs?.[0] ?? null}
+            />
 
             <section className="card">
               <div className="card-head">

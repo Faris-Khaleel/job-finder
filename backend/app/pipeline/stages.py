@@ -1492,6 +1492,16 @@ def stage_score_jobs(db: Session, providers: ProviderBundle, task) -> StageResul
         if job_ids is not None:
             contact_payload["job_ids"] = [str(job_id) for job_id in job_ids[:500]]
         next_tasks.append({"stage": "score_job_contacts", "payload": contact_payload})
+        from app.config import get_settings
+
+        effective_settings = settings or get_settings()
+        if effective_settings.cv_tailoring_enabled:
+            tailor_payload: dict[str, Any] = {}
+            if campaign is not None:
+                tailor_payload["campaign_id"] = str(campaign.id)
+            if payload.get("profile_id"):
+                tailor_payload["profile_id"] = str(payload["profile_id"])
+            next_tasks.append({"stage": "tailor_cvs", "payload": tailor_payload})
     return StageResult(stats=stats, next_tasks=next_tasks)
 
 
@@ -1516,6 +1526,37 @@ def stage_score_job_contacts(db: Session, providers: ProviderBundle, task) -> St
     return StageResult(stats=stats)
 
 
+def stage_tailor_cvs(db: Session, providers: ProviderBundle, task) -> StageResult:
+    from app.config import get_settings
+    from app.services.cv_tailoring import tailor_batch
+
+    payload = dict(task.payload or {})
+    settings = (getattr(providers, "settings", None) if providers is not None else None) or (
+        get_settings()
+    )
+    if not settings.cv_tailoring_enabled:
+        return StageResult(stats={"generated": 0}, note="cv tailoring disabled")
+    campaign = _stage_campaign(db, payload)
+    profile_id = None
+    if payload.get("profile_id"):
+        try:
+            profile_id = uuid.UUID(str(payload["profile_id"]))
+        except ValueError:
+            profile_id = None
+    limit = payload.get("limit")
+    if limit is None:
+        limit = settings.cv_tailoring_max_per_run
+    outcome = tailor_batch(
+        db,
+        campaign=campaign,
+        profile_id=profile_id,
+        limit=int(limit),
+        force=bool(payload.get("force", False)),
+        settings=settings,
+    )
+    return StageResult(stats=dict(outcome["stats"]))
+
+
 def stage_expire_jobs(db: Session, providers: ProviderBundle, task) -> StageResult:
     from app.services.applications import expire_applications_for_inactive_jobs
     from app.services.jobs import expire_stale_jobs
@@ -1538,6 +1579,7 @@ STAGES: dict[str, Callable[[Session, ProviderBundle, Any], StageResult]] = {
     "discover_job_listings": stage_discover_job_listings,
     "score_jobs": stage_score_jobs,
     "score_job_contacts": stage_score_job_contacts,
+    "tailor_cvs": stage_tailor_cvs,
     "expire_jobs": stage_expire_jobs,
     "discover_people": stage_discover_people,
     "enrich_contacts": stage_enrich_contacts,

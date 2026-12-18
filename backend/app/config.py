@@ -88,6 +88,14 @@ class Settings(BaseSettings):
     candidate_llm_max_adjustment: float = 8.0
     job_contacts_per_job: int = 5
 
+    # --- tailored CVs ------------------------------------------------------
+    # Deterministic and local by default. Enabling the pipeline step generates
+    # a per-job CV PDF for passing jobs; on-demand API generation always works.
+    cv_tailoring_enabled: bool = False
+    cv_tailoring_min_score: float = 50.0
+    cv_tailoring_max_per_run: int = 50
+    cv_output_dir: str = "backend/app/data/cvs"
+
     # --- llm --------------------------------------------------------------
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.1"

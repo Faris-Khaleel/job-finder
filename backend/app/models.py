@@ -341,6 +341,9 @@ class JobOpening(TimestampMixin, Base):
     applications: Mapped[list[JobApplication]] = relationship(
         back_populates="job", cascade="all, delete-orphan"
     )
+    tailored_cvs: Mapped[list[JobCV]] = relationship(
+        back_populates="job", cascade="all, delete-orphan"
+    )
 
 
 class JobSource(TimestampMixin, Base):
@@ -426,6 +429,8 @@ class CandidateCV(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(255))
     version: Mapped[str | None] = mapped_column(String(80))
     file_path: Mapped[str | None] = mapped_column(String(1024))
+    content_md: Mapped[str | None] = mapped_column(Text)
+    source_path: Mapped[str | None] = mapped_column(String(1024))
     summary: Mapped[str | None] = mapped_column(Text)
     target_roles: Mapped[list[str] | None] = mapped_column(JSON)
     keywords: Mapped[list[str] | None] = mapped_column(JSON)
@@ -467,6 +472,49 @@ class JobMatch(TimestampMixin, Base):
     job: Mapped[JobOpening] = relationship(back_populates="matches")
     profile: Mapped[CandidateProfile] = relationship(back_populates="matches")
     recommended_cv: Mapped[CandidateCV | None] = relationship()
+
+
+class JobCV(TimestampMixin, Base):
+    """Per-job tailored CV generated from a candidate's base CV.
+
+    The tailored document only reorders/reframes existing CV content against
+    the job description; it never introduces new facts. ``fact_check`` stores
+    the deterministic verification result, and ``missing_keywords`` lists job
+    terms the base CV does not support (never inserted into the document).
+    """
+
+    __tablename__ = "job_cvs"
+    __table_args__ = (
+        UniqueConstraint("job_id", "profile_id", name="uq_job_cv_job_profile"),
+        Index("ix_job_cvs_profile_generated", "profile_id", "generated_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid)
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("job_openings.id", ondelete="CASCADE"), index=True
+    )
+    profile_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("candidate_profiles.id", ondelete="CASCADE"), index=True
+    )
+    base_cv_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("candidate_cvs.id", ondelete="SET NULL")
+    )
+    status: Mapped[str] = mapped_column(String(40), default="generated", index=True)
+    method: Mapped[str] = mapped_column(String(40), default="deterministic")
+    model: Mapped[str | None] = mapped_column(String(120))
+    content_md: Mapped[str | None] = mapped_column(Text)
+    file_path: Mapped[str | None] = mapped_column(String(1024))
+    matched_keywords: Mapped[list[str] | None] = mapped_column(JSON)
+    missing_keywords: Mapped[list[str] | None] = mapped_column(JSON)
+    matched_skills: Mapped[list[str] | None] = mapped_column(JSON)
+    fact_check: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    description_source: Mapped[str | None] = mapped_column(String(40))
+    error: Mapped[str | None] = mapped_column(Text)
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    job: Mapped[JobOpening] = relationship(back_populates="tailored_cvs")
+    profile: Mapped[CandidateProfile] = relationship()
+    base_cv: Mapped[CandidateCV | None] = relationship()
 
 
 class JobContact(TimestampMixin, Base):

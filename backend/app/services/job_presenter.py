@@ -7,6 +7,7 @@ matching skills, application history and approved-only contact emails.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import func, or_, select
@@ -21,6 +22,7 @@ from app.models import (
     Company,
     JobApplication,
     JobContact,
+    JobCV,
     JobMatch,
     JobOpening,
     JobSource,
@@ -56,6 +58,27 @@ def cv_payload(cv: CandidateCV | None) -> dict[str, Any] | None:
         "is_default": cv.is_default,
         "is_active": cv.is_active,
         "notes": cv.notes,
+    }
+
+
+def job_cv_payload(cv: JobCV) -> dict[str, Any]:
+    generated = cv.status == "generated" and bool(cv.file_path)
+    return {
+        "id": str(cv.id),
+        "job_id": str(cv.job_id),
+        "profile_id": str(cv.profile_id),
+        "base_cv_id": str(cv.base_cv_id) if cv.base_cv_id else None,
+        "status": cv.status,
+        "method": cv.method,
+        "model": cv.model,
+        "description_source": cv.description_source,
+        "matched_keywords": cv.matched_keywords or [],
+        "missing_keywords": cv.missing_keywords or [],
+        "fact_check": cv.fact_check,
+        "error": cv.error,
+        "generated_at": iso(cv.generated_at),
+        "download_url": f"/api/job-cvs/{cv.id}/pdf" if generated else None,
+        "filename": Path(cv.file_path).name if cv.file_path else None,
     }
 
 
@@ -274,6 +297,10 @@ def job_detail_payload(db: Session, job: JobOpening) -> dict[str, Any]:
         .order_by(JobMatch.score.desc())
     ).all()
     data["matches"] = [job_match_payload(match, name) for match, name in match_rows]
+    tailored_rows = db.scalars(
+        select(JobCV).where(JobCV.job_id == job.id).order_by(JobCV.generated_at.desc())
+    ).all()
+    data["tailored_cvs"] = [job_cv_payload(cv) for cv in tailored_rows]
     data["contacts"] = job_contacts_payload(db, job)
     app_rows = db.scalars(
         select(JobApplication)

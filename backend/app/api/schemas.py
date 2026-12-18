@@ -285,9 +285,33 @@ class JobListOut(BaseModel):
     offset: int
 
 
+class TailorCVRequest(BaseModel):
+    profile_id: uuid.UUID | None = None
+    force: bool = False
+
+
+class JobCVOut(BaseModel):
+    id: uuid.UUID
+    job_id: uuid.UUID
+    profile_id: uuid.UUID
+    base_cv_id: uuid.UUID | None = None
+    status: str
+    method: str | None = None
+    model: str | None = None
+    description_source: str | None = None
+    matched_keywords: list[str] = Field(default_factory=list)
+    missing_keywords: list[str] = Field(default_factory=list)
+    fact_check: dict[str, Any] | None = None
+    error: str | None = None
+    generated_at: datetime | None = None
+    download_url: str | None = None
+    filename: str | None = None
+
+
 class JobDetailOut(JobOut):
     sources: list[dict[str, Any]] = Field(default_factory=list)
     matches: list[JobMatchOut] = Field(default_factory=list)
+    tailored_cvs: list[JobCVOut] = Field(default_factory=list)
     contacts: list[JobContactOut] = Field(default_factory=list)
     applications: list[dict[str, Any]] = Field(default_factory=list)
 

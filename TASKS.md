@@ -1,6 +1,6 @@
 # Tasks
 
-Status: 17 December 2026. Checked items are implemented **and** exercised by a
+Status: 18 December 2026. Checked items are implemented **and** exercised by a
 test or the POC.
 
 ## Done
@@ -38,7 +38,7 @@ test or the POC.
       breakdown stored as evidence, hiring influence confirmed vs inferred.
 - [x] DB-backed queue: `FOR UPDATE SKIP LOCKED`, idempotency keys, retries,
       stale reclaim, cooperative cancel.
-- [x] Eleven idempotent stages covering the fourteen conceptual steps.
+- [x] Twelve idempotent stages covering the fourteen conceptual steps.
 - [x] REST API: overview, companies, people, jobs, candidate profiles,
       applications, campaigns, runs, settings, providers, suppressions,
       maintenance, approved-only export (JSON/CSV) and approved-only job
@@ -170,6 +170,49 @@ test or the POC.
 - [x] `.env.example` documents JobSpy, freshness, discovery cap and candidate
       matching settings.
 
+### Tailored per-job CVs (18 Dec 2026)
+
+- [x] Additive reversible migration `c8d9e0f1a2b3` (upgrade → downgrade →
+      upgrade on a scratch PostgreSQL database): `candidate_cvs.content_md` /
+      `source_path` plus `job_cvs` (30 tables total).
+- [x] `import-cv` imports a candidate's base CV Markdown; `content_md` is the
+      only source of facts for tailoring.
+- [x] Deterministic tailoring reorders existing Work Experience/Projects
+      bullets toward matched job terms, emphasizes matched base-CV skills and
+      appends a fact-derived role focus line; job terms unsupported by the base
+      CV stay in `missing_keywords` and are never inserted.
+- [x] Strict fact gate before PDF output: no new numbers, verbatim
+      Work Experience/Projects bullets, tailored skills subset of the base skill
+      universe (a bare "Azure" is rejected when the base only has "Azure
+      DevOps"), unchanged headings; terms quoted only in the deterministic job
+      title focus sentence are not treated as candidate claims. Optional Ollama
+      summary must pass the same gate or the deterministic result is kept with
+      `llm_rejected` recorded.
+- [x] `description_source` honestly records `job_description`,
+      `short_description` (<150 chars) or `title_only`; base/description SHA-256
+      hashes mark stale rows for regeneration. Playwright renders the PDF under
+      gitignored `CV_OUTPUT_DIR`; generated 26/26 passing jobs for the current
+      batch (24 `job_description`, 2 `short_description`, 0 `title_only`, all
+      `fact_check.passed=true`).
+- [x] `POST /api/jobs/{id}/tailored-cv` (on demand, optional `force`) and
+      `GET /api/job-cvs/{id}/pdf`; `JobDetailOut.tailored_cvs` shows status,
+      matched/missing keywords, fact-check outcome and download link.
+- [x] Pipeline stage `tailor_cvs` enqueued from `score_jobs` only when
+      `CV_TAILORING_ENABLED=true`; `leadforge tailor-cvs` batch CLI with
+      campaign/profile/min-score/limit/force; `leadforge status` includes
+      tailored CV count.
+- [x] Dashboard job detail Tailored CV panel (generate/regenerate, fact-check
+      details, PDF download); `npx tsc --noEmit` and `npm run build --webpack`
+      clean.
+- [x] `.env.example`, README, `docs/API.md`, `docs/ARCHITECTURE.md` and
+      `docs/DATABASE_SCHEMA.md` document the feature and settings
+      (`CV_TAILORING_ENABLED`, `CV_TAILORING_MIN_SCORE`,
+      `CV_TAILORING_MAX_PER_RUN`, `CV_OUTPUT_DIR`).
+- [x] `tests/test_tailored_cv.py` (17 passing) covers base-CV import, deterministic
+      tailoring, compound-skill/focus-sentence fact-gate regressions, LLM
+      rejection, PDF render/download, stale regeneration, batch limiting and
+      API endpoints; ruff check/format pass.
+
 ### Audit remediation (16 Dec 2026)
 
 - [x] Inferred contacts can no longer be upgraded to `domain_validated` by an
@@ -272,8 +315,8 @@ test or the POC.
 
 | Brief | Implementation | Why |
 | --- | --- | --- |
-| 14-stage pipeline | 11 idempotent task types covering the 14 steps | Several steps share one scrape/transaction; splitting adds queue round-trips without recoverability. Mapping is explicit in `docs/ARCHITECTURE.md`. |
-| ~20 tables | 29 tables | Added `contact_verifications` and `campaign_companies` for auditability. |
+| 14-stage pipeline | 12 idempotent task types covering the 14 steps | Several steps share one scrape/transaction; splitting adds queue round-trips without recoverability. Mapping is explicit in `docs/ARCHITECTURE.md`. |
+| ~20 tables | 30 tables | Added `contact_verifications`, `campaign_companies` and `job_cvs` for auditability. |
 | Redis if needed | No Redis | PostgreSQL `SKIP LOCKED` already provides atomic claims. |
 | Search providers incl. Firecrawl | SearXNG only for search | Firecrawl Local cannot search; cloud is paid and off by default. |
 | UltraSearch | Not integrated | No self-hosted equivalent; cloud-only. |

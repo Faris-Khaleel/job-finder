@@ -43,6 +43,7 @@ from app.api.schemas import (
     ExportContact,
     ExportRecord,
     HealthOut,
+    JobCVOut,
     JobDetailOut,
     JobListOut,
     JobMatchOut,
@@ -62,6 +63,7 @@ from app.api.schemas import (
     SettingsUpdate,
     SuppressionCreate,
     SuppressionOut,
+    TailorCVRequest,
     TaskOut,
 )
 from app.config import get_settings
@@ -86,6 +88,7 @@ from app.models import (
     EmploymentHistory,
     Evidence,
     JobApplication,
+    JobCV,
     JobMatch,
     JobOpening,
     Person,
@@ -948,6 +951,61 @@ def score_job(
     score_job_for_profiles(db, job, profiles)
     db.commit()
     return job_matches_payload(db, job)
+
+
+@protected.post("/jobs/{job_id}/tailored-cv", response_model=JobCVOut)
+def generate_tailored_cv(
+    job_id: uuid.UUID,
+    payload: TailorCVRequest | None = None,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.services.cv_tailoring import tailor_cv_for_job
+    from app.services.job_presenter import job_cv_payload
+
+    job = _job_or_404(db, job_id)
+    payload = payload or TailorCVRequest()
+    profile: CandidateProfile | None = None
+    if payload.profile_id is not None:
+        profile = db.get(CandidateProfile, payload.profile_id)
+        if profile is None:
+            raise HTTPException(404, "candidate profile not found")
+    else:
+        best = db.scalar(
+            select(JobMatch)
+            .where(JobMatch.job_id == job.id)
+            .order_by(JobMatch.score.desc())
+            .limit(1)
+        )
+        if best is not None:
+            profile = db.get(CandidateProfile, best.profile_id)
+        if profile is None:
+            profile = db.scalar(
+                select(CandidateProfile)
+                .where(CandidateProfile.is_active.is_(True))
+                .order_by(CandidateProfile.created_at.asc())
+                .limit(1)
+            )
+    if profile is None:
+        raise HTTPException(404, "no candidate profile available")
+    row = tailor_cv_for_job(db, job, profile, force=payload.force)
+    db.commit()
+    db.refresh(row)
+    return job_cv_payload(row)
+
+
+@protected.get("/job-cvs/{cv_id}/pdf")
+def download_tailored_cv(cv_id: uuid.UUID, db: Session = Depends(get_db)) -> Response:
+    from fastapi.responses import FileResponse
+
+    row = db.get(JobCV, cv_id)
+    if row is None:
+        raise HTTPException(404, "tailored CV not found")
+    if row.status != "generated" or not row.file_path:
+        raise HTTPException(404, "tailored CV PDF not generated")
+    path = Path(row.file_path)
+    if not path.is_file():
+        raise HTTPException(404, "tailored CV PDF file is missing")
+    return FileResponse(path, media_type="application/pdf", filename=path.name)
 
 
 @protected.get("/jobs/{job_id}/contacts", response_model=list[dict[str, Any]])

@@ -410,10 +410,42 @@ export interface JobContact {
   scored_at: string | null;
 }
 
+export interface JobCVFactCheck {
+  passed?: boolean;
+  checks?: Record<string, boolean>;
+  new_numbers?: string[];
+  changed_bullets?: string[];
+  unsupported_skills?: string[];
+  llm_used?: boolean;
+  llm_rejected?: string | null;
+  base_sha256?: string;
+  job_description_sha256?: string;
+  [key: string]: unknown;
+}
+
+export interface JobCV {
+  id: string;
+  job_id: string;
+  profile_id: string;
+  base_cv_id: string | null;
+  status: string;
+  method: string | null;
+  model: string | null;
+  description_source: string | null;
+  matched_keywords: string[];
+  missing_keywords: string[];
+  fact_check: JobCVFactCheck | null;
+  error: string | null;
+  generated_at: string | null;
+  download_url: string | null;
+  filename: string | null;
+}
+
 export interface JobDetail extends Job {
   description?: string | null;
   sources: JobSource[];
   matches: JobMatch[];
+  tailored_cvs: JobCV[];
   contacts: JobContact[];
   applications: Application[];
 }

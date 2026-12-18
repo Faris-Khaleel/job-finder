@@ -33,6 +33,7 @@ npm-debug.log*
 
 # private operator data (never commit)
 backend/app/data/firecrawl_job_hunt.json
+backend/app/data/cvs/
 
 # local reference checkout (do not commit nested repository)
 /JobSpy/
