@@ -17,6 +17,7 @@ import os
 import socket
 import time
 import uuid
+from pathlib import Path
 
 import typer
 from rich.console import Console
@@ -27,8 +28,10 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.models import (
     Campaign,
+    CandidateProfile,
     Company,
     DiscoveryRun,
+    JobCV,
     Person,
     ProviderUsage,
 )
@@ -236,6 +239,97 @@ def purge(
         db.close()
 
 
+@app.command("import-cv")
+def import_cv(
+    profile: uuid.UUID = typer.Option(..., "--profile", help="Candidate profile id"),
+    path: Path = typer.Option(
+        ..., "--path", help="Markdown CV file", exists=True, dir_okay=False, readable=True
+    ),
+    name: str | None = typer.Option(None, "--name", help="CV display name"),
+) -> None:
+    """Import a Markdown base CV for a candidate profile."""
+    _configure_logging()
+    from app.services.cv_tailoring import import_base_cv
+
+    db = SessionLocal()
+    try:
+        profile_row = db.get(CandidateProfile, profile)
+        if profile_row is None:
+            console.print(f"[red]candidate profile not found: {profile}[/]")
+            raise typer.Exit(code=1)
+        cv = import_base_cv(db, profile_row, path, name=name)
+        db.commit()
+        console.print(
+            f"imported [bold]{cv.name}[/] ({len(cv.content_md or '')} chars) for profile {profile}"
+        )
+    finally:
+        db.close()
+
+
+@app.command("tailor-cvs")
+def tailor_cvs(
+    campaign: uuid.UUID | None = typer.Option(None, help="Campaign id"),
+    profile: uuid.UUID | None = typer.Option(None, help="Candidate profile id"),
+    min_score: float | None = typer.Option(None, help="Minimum match score"),
+    limit: int | None = typer.Option(None, help="Max CVs to generate this run"),
+    force: bool = typer.Option(False, "--force", help="Regenerate even if already current"),
+) -> None:
+    """Generate tailored PDF CVs for passing jobs."""
+    _configure_logging()
+    from app.services.cv_tailoring import tailor_batch
+
+    db = SessionLocal()
+    try:
+        campaign_row = db.get(Campaign, campaign) if campaign else None
+        if campaign and campaign_row is None:
+            console.print(f"[red]campaign not found: {campaign}[/]")
+            raise typer.Exit(code=1)
+        outcome = tailor_batch(
+            db,
+            campaign=campaign_row,
+            min_score=min_score,
+            profile_id=profile,
+            limit=limit,
+            force=force,
+        )
+        db.commit()
+        stats = outcome["stats"]
+        console.print(
+            f"tailored CVs: {stats['generated']} generated, "
+            f"{stats['regenerated']} regenerated, {stats['skipped']} skipped, "
+            f"{stats['failed']} failed ({stats['title_only']} title-only descriptions)"
+        )
+        if outcome["results"]:
+            table = Table(title="Tailored CVs")
+            table.add_column("Company")
+            table.add_column("Title")
+            table.add_column("Score", justify="right")
+            table.add_column("Status")
+            table.add_column("Desc")
+            table.add_column("Method")
+            table.add_column("Matched", justify="right")
+            table.add_column("Missing", justify="right")
+            for item in outcome["results"]:
+                title = item["title"] or ""
+                table.add_row(
+                    item["company"] or "—",
+                    title[:42],
+                    f"{float(item['score']):.1f}",
+                    item["status"],
+                    item["description_source"] or "—",
+                    item["method"],
+                    str(len(item["matched"])),
+                    str(len(item["missing"])),
+                )
+            console.print(table)
+        if stats["errors"]:
+            console.print(f"[yellow]{len(stats['errors'])} error(s):[/]")
+            for entry in stats["errors"][:10]:
+                console.print(f"  {entry['job_id']} {entry['title']}: {entry['error']}")
+    finally:
+        db.close()
+
+
 @app.command()
 def status() -> None:
     """Show table counts, recent runs and provider usage."""
@@ -249,6 +343,7 @@ def status() -> None:
             ("People", Person),
             ("Campaigns", Campaign),
             ("Runs", DiscoveryRun),
+            ("Tailored CVs", JobCV),
         ]:
             table.add_row(label, str(db.scalar(select(func.count(model.id))) or 0))
         console.print(table)

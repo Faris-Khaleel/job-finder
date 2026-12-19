@@ -38,6 +38,11 @@ label an inferred address as verified.
   matching/missing skills, disqualifiers, reasons and recommended CV; job-level
   contact ranking; 12-status application tracker with append-only history,
   follow-ups and duplicate-outreach prevention. Nothing is sent or auto-submitted.
+- **Tailored CVs** — per-job, job-description-specific PDF CVs rendered from the
+  candidate's base CV Markdown. Deterministic reordering/emphasis only, a strict
+  fact gate (no invented skills, numbers, bullets or headings), honest
+  `missing_keywords`, optional local Ollama summary that must pass the same gate,
+  and PDF download through the API and dashboard.
 - **Scoring** — configurable 0–100 person relevance with default weights
   department 30 / seniority 25 / employment 20 / geography 15 / hiring 10.
 - **Review and export** — approved records only, JSON or CSV, through REST, the
@@ -192,6 +197,8 @@ leadforge run --campaign <uuid> [--start-stage discover_people]
 leadforge run --company <uuid>
 leadforge purge [--dry-run] [--days N]
 leadforge status
+leadforge import-cv --profile <uuid> --path cv.md [--name "..."]
+leadforge tailor-cvs [--campaign <uuid>] [--profile <uuid>] [--min-score 50] [--limit N] [--force]
 ```
 
 The worker also runs maintenance on each tick (`WORKER_MAINTENANCE_SECONDS`,
@@ -215,6 +222,9 @@ POST /api/companies/{id}/refresh
 GET  /api/people?company_id=...&department=quality_assurance&min_score=60
 POST /api/people/{id}/review      {"decision": "approve" | "reject"}
 POST /api/people/{id}/suppress
+POST /api/jobs/{id}/score
+POST /api/jobs/{id}/tailored-cv   {"profile_id": "...", "force": false}
+GET  /api/job-cvs/{id}/pdf
 POST /api/runs                    {"campaign_id": "..."} 
 POST /api/runs/{id}/cancel
 GET  /api/export/approved?format=csv

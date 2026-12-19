@@ -67,7 +67,9 @@ session, so a rolled-back stage never loses cost accounting.
    (`JobMatch`) explains skills, experience, location, salary, lexical
    similarity, disqualifiers and recommended CV. Per-job contacts (`JobContact`)
    distinguish hiring managers, internal/agency recruiters and employees.
-   Newly discovered companies can enqueue company enrichment.
+   Newly discovered companies can enqueue company enrichment. When
+   `CV_TAILORING_ENABLED=true`, scoring also enqueues `tailor_cvs` for passing
+   jobs.
 7. **Discover people.** Team/leadership pages and public profile snippets.
    Results must name the company in the title or snippet, with the person's own
    name removed first so "Tamara" the person is not "Tamara" the company.
@@ -89,7 +91,7 @@ session, so a rolled-back stage never loses cost accounting.
 ## Pipeline stages
 
 The requirement described fourteen conceptual steps. The implementation
-collapses them into **eleven idempotent task types**, because several steps
+collapses them into **twelve idempotent task types**, because several steps
 share one scrape and one database transaction and splitting them would add
 queue round-trips without adding recoverability. The mapping is explicit:
 
@@ -103,8 +105,9 @@ queue round-trips without adding recoverability. The mapping is explicit:
 | `verify_contacts` | syntax, disposable domain, DNS, MX, SMTP probe, catch-all, classification merge |
 | `score_contacts` | context assembly, weighted scoring, ranking, campaign selection with a relevance floor |
 | `discover_job_listings` | campaign search plan, robots-gated JobSpy search, source normalization/dedupe, campaign attachment, scoring/enrichment follow-ups |
-| `score_jobs` | deterministic job matching per active candidate profile, relevance refresh, job-contact follow-up |
+| `score_jobs` | deterministic job matching per active candidate profile, relevance refresh, job-contact follow-up, optional tailored-CV follow-up |
 | `score_job_contacts` | per-job contact role classification and relevance ranking for campaign jobs |
+| `tailor_cvs` | deterministic fact-gated per-job CV Markdown → PDF for passing jobs when `CV_TAILORING_ENABLED=true` |
 | `expire_jobs` | freshness expiry for jobs/sources and pre-application expiry for inactive jobs |
 
 Each stage:
@@ -199,6 +202,31 @@ adjustment runs only after deterministic scoring, only above
 `CANDIDATE_LLM_SCORE_FLOOR`, only when `CANDIDATE_LLM_ENABLED` and
 `OLLAMA_ENABLED` are true, and is clamped to ±`CANDIDATE_LLM_MAX_ADJUSTMENT`.
 
+### Tailored job CVs
+
+`JobCV` stores one tailored CV per `(job, profile)`. The only source of facts is
+the profile's base CV Markdown (`CandidateCV.content_md`, imported with
+`leadforge import-cv`). `tailor_markdown` deterministically reorders existing
+Work Experience/Projects bullets toward matched job terms, bolds matched terms,
+and appends a fact-derived "Directly relevant to <job title> at <company>"
+line to the Professional Summary. Job-description terms not supported by the
+base CV are listed in `missing_keywords` and never inserted. Optional Ollama
+rewrite of the summary is used only if it passes the same gate; otherwise the
+deterministic result is kept and `fact_check.llm_rejected` records why.
+
+The fact gate (`fact_check`) must pass before a PDF is written: no new numbers,
+every Work Experience/Projects bullet verbatim from the base CV, every skill
+in the tailored CV present in the base skill universe, and unchanged headings.
+Terms quoted only in the deterministic focus sentence (for example `SDET` in
+the job title) are not treated as candidate claims. `description_source`
+honestly records whether the tailoring used `job_description`,
+`short_description` (<150 characters) or `title_only`; `fact_check` stores base
+and description hashes so stale rows regenerate when either changes. PDFs are
+rendered with Playwright Chromium under `CV_OUTPUT_DIR` (default
+`backend/app/data/cvs/`, gitignored). `POST /api/jobs/{id}/tailored-cv` works on
+demand for any job; `stage_tailor_cvs` runs automatically only when
+`CV_TAILORING_ENABLED=true`.
+
 ### Job contacts and applications
 
 `JobContact` ranks people already tied to the job's company by role
@@ -270,8 +298,9 @@ The browser never sees the API key: server components call
 `/api/proxy/[...path]`, which forwards to FastAPI with the key injected
 server-side. The proxy is same-origin, which also avoids CORS in production.
 
-Pages: Overview, Jobs (+detail), Applications (+detail), Companies (+detail),
-People (+detail), Campaigns (+detail), Runs (+detail), Settings, Job hunt.
+Pages: Overview, Jobs (+detail, with tailored-CV panel), Applications
+(+detail), Companies (+detail), People (+detail), Campaigns (+detail), Runs
+(+detail), Settings, Job hunt.
 
 ## MCP
 

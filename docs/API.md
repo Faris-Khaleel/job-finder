@@ -328,7 +328,8 @@ profile's `JobMatch.score`; otherwise it uses `JobOpening.relevance_score`.
 Job fields plus `sources` (one row per provider record with `url`, `apply_url`,
 `provider`, `board`, `external_id`, `raw` stripped), `matches` (scores,
 matching/missing skills, disqualifiers, reasons, breakdown, recommended CV),
-`contacts` (role-ranked) and `applications`.
+`tailored_cvs` (newest first per profile), `contacts` (role-ranked) and
+`applications`.
 
 ### `GET /api/jobs/{id}/matches?profile_id=` → `JobMatchOut[]`
 
@@ -337,6 +338,29 @@ matching/missing skills, disqualifiers, reasons, breakdown, recommended CV),
 Optional body `{"profile_id": "<uuid>"}`; scores for that profile or all active
 candidate profiles and upserts `JobMatch` rows. No network or paid provider is
 used; optional local LLM adjustment stays off unless configured.
+
+### `POST /api/jobs/{id}/tailored-cv` → `JobCVOut`
+
+Optional body `{"profile_id": "<uuid>", "force": false}`; defaults to the job's
+best-scoring candidate profile. Generates (or regenerates when the base CV or
+job description changed) a job-description-specific tailored CV from that
+profile's base CV Markdown. The deterministic transform only reorders
+work/project bullets, highlights base-CV skills relevant to the posting and
+appends a fact-derived role focus line; job terms not supported by the base CV
+are recorded in `missing_keywords` and never inserted. A strict fact gate (no
+new numbers, verbatim work/project bullets, skills subset, unchanged headings)
+must pass before a PDF is written. An optional local Ollama summary
+(`OLLAMA_ENABLED`) is used only if it passes the same gate; otherwise the
+deterministic result is kept and the rejection reason is recorded in
+`fact_check.llm_rejected`. `description_source` is `job_description`,
+`short_description` (<150 chars) or `title_only`. `download_url` is present
+only when `status` is `generated`.
+
+### `GET /api/job-cvs/{id}/pdf`
+
+Downloads the generated tailored CV PDF (`application/pdf`, attachment
+filename). Returns 404 when the row is not `generated`, the file is missing or
+the id is unknown.
 
 ### `GET /api/jobs/{id}/contacts?role=` → `JobContactOut[]`
 
