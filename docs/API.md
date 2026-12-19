@@ -319,9 +319,14 @@ All routes below are protected when `ADMIN_API_KEY` is set.
 
 Query params: `q`/`query`, `company`, `city`, `provider`, `board`,
 `workplace_type`, `min_score` (0–100), `active` (`true`/`false`/`all`, default
-`true`), `profile_id`, `limit` (1–200), `offset`. Returns
-`{items, total, limit, offset}`. With `profile_id` the score filter uses that
-profile's `JobMatch.score`; otherwise it uses `JobOpening.relevance_score`.
+`true`), `profile_id`, `sort` (`role`/`location`/`board`/`skills`/`salary`/
+`posted`/`score`, default `score`), `order` (`asc`/`desc`; defaults: `asc` for
+text columns and `skills`, `desc` for `salary`, `posted` and `score`), `limit`
+(1–200), `offset`. Returns `{items, total, limit, offset}`. Sorting is applied
+before pagination and null/empty values sort last; `skills` orders by the first
+listed skill and `salary` by maximum (or minimum) salary. With `profile_id` the
+score filter uses that profile's `JobMatch.score`; otherwise it uses
+`JobOpening.relevance_score`.
 
 ### `GET /api/jobs/{id}` → `JobDetailOut`
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -428,6 +428,104 @@ def application_payload(
     return data
 
 
+JobSortKey = Literal["role", "location", "board", "skills", "salary", "posted", "score"]
+SortOrder = Literal["asc", "desc"]
+
+JOB_SORT_DEFAULT_ORDER: dict[JobSortKey, SortOrder] = {
+    "role": "asc",
+    "location": "asc",
+    "board": "asc",
+    "skills": "asc",
+    "salary": "desc",
+    "posted": "desc",
+    "score": "desc",
+}
+
+
+def _lower_text(expr: Any) -> Any:
+    return func.lower(func.nullif(func.trim(expr), ""))
+
+
+def _job_sort_expressions(sort: str, order: str | None) -> list[Any]:
+    """Primary + deterministic tie-breakers for the job list sort columns."""
+    key = sort if sort in JOB_SORT_DEFAULT_ORDER else "score"
+    direction = order if order in {"asc", "desc"} else JOB_SORT_DEFAULT_ORDER[key]
+    descending = direction == "desc"
+
+    if key == "role":
+        primary = _lower_text(JobOpening.title)
+        ties = [
+            _lower_text(Company.name).asc().nulls_last(),
+            JobOpening.title.asc(),
+            JobOpening.id.asc(),
+        ]
+    elif key == "location":
+        location_text = func.coalesce(
+            func.nullif(func.trim(JobOpening.location_city), ""),
+            func.nullif(func.trim(JobOpening.location_country), ""),
+            func.nullif(func.trim(JobOpening.location), ""),
+        )
+        primary = func.lower(location_text)
+        ties = [
+            _lower_text(JobOpening.location_country).asc().nulls_last(),
+            _lower_text(JobOpening.title).asc().nulls_last(),
+            JobOpening.id.asc(),
+        ]
+    elif key == "board":
+        board_text = func.coalesce(
+            func.nullif(func.trim(JobOpening.board), ""),
+            func.nullif(func.trim(JobOpening.provider), ""),
+            func.nullif(func.trim(JobOpening.source), ""),
+            "direct",
+        )
+        primary = func.lower(board_text)
+        ties = [
+            _lower_text(JobOpening.provider).asc().nulls_last(),
+            _lower_text(JobOpening.title).asc().nulls_last(),
+            JobOpening.id.asc(),
+        ]
+    elif key == "skills":
+        first_skill = JobOpening.skills[0].as_string()
+        primary = func.lower(func.nullif(func.trim(first_skill), ""))
+        ties = [
+            _lower_text(JobOpening.title).asc().nulls_last(),
+            JobOpening.id.asc(),
+        ]
+    elif key == "salary":
+        primary = func.coalesce(JobOpening.salary_max, JobOpening.salary_min)
+        ties = [
+            func.coalesce(JobOpening.salary_min, JobOpening.salary_max).desc().nulls_last(),
+            _lower_text(JobOpening.title).asc().nulls_last(),
+            JobOpening.id.asc(),
+        ]
+    elif key == "posted":
+        primary = JobOpening.posted_at
+        ties = [
+            JobOpening.relevance_score.desc().nulls_last(),
+            JobOpening.last_seen_at.desc().nulls_last(),
+            JobOpening.id.asc(),
+        ]
+    else:
+        primary = JobOpening.relevance_score
+        if not descending:
+            ties = [
+                JobOpening.last_seen_at.desc().nulls_last(),
+                JobOpening.created_at.desc().nulls_last(),
+                JobOpening.title.asc(),
+                JobOpening.id.asc(),
+            ]
+        else:
+            # Preserve the original default ordering for score-descending lists.
+            return [
+                primary.desc().nulls_last(),
+                JobOpening.last_seen_at.desc().nulls_last(),
+                JobOpening.created_at.desc().nulls_last(),
+            ]
+
+    ordered = primary.desc() if descending else primary.asc()
+    return [ordered.nulls_last(), *ties]
+
+
 def search_job_openings(
     db: Session,
     *,
@@ -440,6 +538,8 @@ def search_job_openings(
     min_score: float | None = None,
     active: bool | None = True,
     profile_id: Any | None = None,
+    sort: str = "score",
+    order: str | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[tuple[JobOpening, Company | None]], int]:
@@ -485,11 +585,7 @@ def search_job_openings(
     total_stmt = select(func.count()).select_from(stmt.order_by(None).subquery())
     total = int(db.scalar(total_stmt) or 0)
     rows = db.execute(
-        stmt.order_by(
-            JobOpening.relevance_score.desc(),
-            JobOpening.last_seen_at.desc(),
-            JobOpening.created_at.desc(),
-        )
+        stmt.order_by(*_job_sort_expressions(sort, order))
         .limit(max(1, min(200, int(limit))))
         .offset(max(0, int(offset)))
     ).all()

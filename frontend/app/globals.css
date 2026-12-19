@@ -455,6 +455,40 @@ th.num {
   font-variant-numeric: tabular-nums;
 }
 
+th .sort-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  color: inherit;
+}
+
+th.num .sort-head {
+  justify-content: flex-end;
+}
+
+th .sort-head:hover {
+  color: var(--text);
+}
+
+th .sort-head.active {
+  color: var(--accent);
+}
+
+.sort-indicator {
+  font-size: 9px;
+  line-height: 1;
+  opacity: 0.35;
+}
+
+th .sort-head:hover .sort-indicator {
+  opacity: 0.75;
+}
+
+th .sort-head.active .sort-indicator {
+  opacity: 1;
+}
+
 .cell-main {
   display: flex;
   align-items: center;

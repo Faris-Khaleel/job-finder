@@ -98,6 +98,7 @@ from app.models import (
 )
 from app.pipeline.runner import create_run
 from app.services.dedupe import find_or_create_company, get_company_by_domain
+from app.services.job_presenter import JobSortKey, SortOrder
 from app.services.scoring import parse_score_breakdown
 from app.services.suppression import (
     email_suppressed,
@@ -880,6 +881,8 @@ def list_jobs(
     min_score: float | None = Query(default=None, ge=0, le=100),
     active: str = Query(default="true"),
     profile_id: uuid.UUID | None = None,
+    sort: JobSortKey = Query(default="score"),
+    order: SortOrder | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
@@ -901,6 +904,8 @@ def list_jobs(
         min_score=min_score,
         active=active_filter,
         profile_id=profile_id,
+        sort=sort,
+        order=order,
         limit=limit,
         offset=offset,
     )

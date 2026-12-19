@@ -19,6 +19,29 @@ function one(value: string | string[] | undefined): string {
 
 const PAGE_SIZE = 25;
 
+const SORT_COLUMNS = [
+  { key: "role", label: "Role", defaultOrder: "asc" },
+  { key: "location", label: "Location", defaultOrder: "asc" },
+  { key: "board", label: "Board", defaultOrder: "asc" },
+  { key: "skills", label: "Skills", defaultOrder: "asc" },
+  { key: "salary", label: "Salary", defaultOrder: "desc" },
+  { key: "posted", label: "Posted", defaultOrder: "desc" },
+  { key: "score", label: "Score", defaultOrder: "desc" },
+] as const;
+
+type JobSortKey = (typeof SORT_COLUMNS)[number]["key"];
+type SortOrder = "asc" | "desc";
+
+const DEFAULT_SORT_ORDER: Record<JobSortKey, SortOrder> = {
+  role: "asc",
+  location: "asc",
+  board: "asc",
+  skills: "asc",
+  salary: "desc",
+  posted: "desc",
+  score: "desc",
+};
+
 export default async function JobsPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const query = one(params.q);
@@ -32,10 +55,19 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
   const active = one(params.active);
   const page = Math.max(1, Number(one(params.page)) || 1);
   const showInactive = active === "all";
+  const rawSort = one(params.sort);
+  const sortKey: JobSortKey = SORT_COLUMNS.some((column) => column.key === rawSort)
+    ? (rawSort as JobSortKey)
+    : "score";
+  const rawOrder = one(params.order);
+  const sortOrder: SortOrder =
+    rawOrder === "asc" || rawOrder === "desc" ? rawOrder : DEFAULT_SORT_ORDER[sortKey];
 
   const search = new URLSearchParams({
     limit: String(PAGE_SIZE),
     offset: String((page - 1) * PAGE_SIZE),
+    sort: sortKey,
+    order: sortOrder,
   });
   if (query) search.set("q", query);
   if (company) search.set("company", company);
@@ -46,6 +78,32 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
   if (minScore) search.set("min_score", minScore);
   if (profileId) search.set("profile_id", profileId);
   if (showInactive) search.set("active", "all");
+
+  const filterParams = {
+    q: query,
+    company,
+    city,
+    provider,
+    board,
+    workplace_type: workplace,
+    min_score: minScore,
+    profile_id: profileId,
+    active,
+  };
+
+  const sortHref = (key: JobSortKey) => {
+    const nextOrder: SortOrder =
+      sortKey === key ? (sortOrder === "asc" ? "desc" : "asc") : DEFAULT_SORT_ORDER[key];
+    const next = new URLSearchParams();
+    for (const [name, value] of Object.entries({
+      ...filterParams,
+      sort: key,
+      order: nextOrder,
+    })) {
+      if (value) next.set(name, value);
+    }
+    return `/jobs?${next.toString()}`;
+  };
 
   const [jobsResult, profilesResult] = await Promise.all([
     tryApi<JobList>(`/api/jobs?${search.toString()}`),
@@ -144,6 +202,8 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
               <option value="all">Active + inactive</option>
             </select>
           </div>
+          <input type="hidden" name="sort" value={sortKey} />
+          <input type="hidden" name="order" value={sortOrder} />
           <button className="button secondary" type="submit">
             Filter
           </button>
@@ -182,13 +242,38 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
                   <table>
                     <thead>
                       <tr>
-                        <th>Role</th>
-                        <th>Location</th>
-                        <th>Board</th>
-                        <th>Skills</th>
-                        <th>Salary</th>
-                        <th>Posted</th>
-                        <th className="num">Score</th>
+                        {SORT_COLUMNS.map((column) => {
+                          const activeSort = sortKey === column.key;
+                          const nextOrder: SortOrder = activeSort
+                            ? sortOrder === "asc"
+                              ? "desc"
+                              : "asc"
+                            : column.defaultOrder;
+                          return (
+                            <th
+                              key={column.key}
+                              className={column.key === "score" ? "num" : undefined}
+                              aria-sort={
+                                activeSort
+                                  ? sortOrder === "asc"
+                                    ? "ascending"
+                                    : "descending"
+                                  : "none"
+                              }
+                            >
+                              <Link
+                                href={sortHref(column.key)}
+                                className={`sort-head${activeSort ? " active" : ""}`}
+                                aria-label={`Sort by ${column.label} ${nextOrder === "asc" ? "ascending" : "descending"}`}
+                              >
+                                {column.label}
+                                <span className="sort-indicator" aria-hidden="true">
+                                  {activeSort ? (sortOrder === "asc" ? "↑" : "↓") : "↕"}
+                                </span>
+                              </Link>
+                            </th>
+                          );
+                        })}
                       </tr>
                     </thead>
                     <tbody>
@@ -248,15 +333,9 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
                 <Pagination
                   basePath="/jobs"
                   params={{
-                    q: query,
-                    company,
-                    city,
-                    provider,
-                    board,
-                    workplace_type: workplace,
-                    min_score: minScore,
-                    profile_id: profileId,
-                    active,
+                    ...filterParams,
+                    sort: sortKey,
+                    order: sortOrder,
                   }}
                   page={page}
                   pageSize={PAGE_SIZE}

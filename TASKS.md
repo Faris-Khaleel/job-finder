@@ -213,6 +213,21 @@ test or the POC.
       rejection, PDF render/download, stale regeneration, batch limiting and
       API endpoints; ruff check/format pass.
 
+### Jobs list column sorting (19 Dec 2026)
+
+- [x] `GET /api/jobs` accepts `sort` (`role`, `location`, `board`, `skills`,
+      `salary`, `posted`, `score`; default `score`) and `order` (`asc`/`desc`,
+      defaulting per column) and applies sorting before pagination with missing
+      values last and deterministic tie-breakers; unknown values return 422.
+- [x] Dashboard Jobs table headers are sort links that toggle direction while
+      preserving filters, reset to page 1, and expose `aria-sort`; the filter
+      form and pagination keep the active sort. `skills` sorts by first listed
+      skill (PostgreSQL + SQLite compatible) and `salary` by maximum (fallback
+      minimum).
+- [x] `docs/API.md`, `docs/ARCHITECTURE.md` updated; `tests/test_job_sorting.py`
+      (3 passing) covers every column, directions, pagination/filter interplay
+      and validation; full suite 212 passed; ruff and frontend build clean.
+
 ### Audit remediation (16 Dec 2026)
 
 - [x] Inferred contacts can no longer be upgraded to `domain_validated` by an
