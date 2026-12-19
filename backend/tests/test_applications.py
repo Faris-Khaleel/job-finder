@@ -363,7 +363,13 @@ def test_transition_metadata_only_change_and_cv_switch(db: Session) -> None:
     cv2 = CandidateCV(profile_id=profile.id, name="Faris SDET CV", version="v1", is_active=True)
     db.add(cv2)
     db.flush()
-    app = create_application(db, job=job, profile_id=profile.id, cv=cv1.id)
+    app = create_application(
+        db,
+        job=job,
+        profile_id=profile.id,
+        cv=cv1.id,
+        occurred_at=NOW - timedelta(hours=1),
+    )
     new_follow = NOW + timedelta(days=7)
     transition_application(
         db, app, "discovered", follow_up_at=new_follow, cv=cv2.id, occurred_at=NOW

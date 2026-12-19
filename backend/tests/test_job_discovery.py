@@ -80,7 +80,7 @@ def _record(**overrides) -> JobRecord:
         employment_type="fulltime",
         skills=["Python", "Playwright"],
         experience_range="3-5 years",
-        posted_at=datetime(2026, 12, 16, tzinfo=UTC),
+        posted_at=datetime.now(UTC) - timedelta(hours=1),
         source="jobspy:bayt",
         raw={"jobspy": {"id": "qa-123"}},
     )
