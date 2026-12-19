@@ -32,7 +32,7 @@ export default async function CompanyDetailPage({
     if (companyResult.status === 404) notFound();
     return (
       <>
-        <PageHeader eyebrow="Company" title="Company" />
+        <PageHeader title="Company" />
         <ErrorPanel message={companyResult.error ?? "Unknown error"} />
       </>
     );
@@ -46,7 +46,6 @@ export default async function CompanyDetailPage({
   return (
     <>
       <PageHeader
-        eyebrow="Company record"
         title={company.name}
         description={company.description ? company.description.slice(0, 320) : undefined}
         actions={

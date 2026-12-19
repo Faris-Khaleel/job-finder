@@ -392,7 +392,7 @@ export function ApplicationControls({
         </button>
         {saved ? <span className="badge ok">saved</span> : null}
         <span className="faint mono" style={{ fontSize: 10.5 }}>
-          every change appends an event — nothing is sent
+          every change appends an event; nothing is sent
         </span>
       </div>
       {error ? <div className="alert" style={{ marginTop: 12 }}>{error}</div> : null}

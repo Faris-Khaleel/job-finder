@@ -116,7 +116,6 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
   return (
     <>
       <PageHeader
-        eyebrow="Job discovery"
         title="Jobs"
         description="Job board postings deduplicated across providers with preserved source URLs, match scores and job-specific contacts."
         actions={

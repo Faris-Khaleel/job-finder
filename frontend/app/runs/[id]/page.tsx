@@ -39,7 +39,7 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
     if (status === 404) notFound();
     return (
       <>
-        <PageHeader eyebrow="Run" title="Discovery run" />
+        <PageHeader title="Discovery run" />
         <ErrorPanel message={error ?? "Unknown error"} />
       </>
     );
@@ -52,7 +52,6 @@ export default async function RunDetailPage({ params }: { params: Promise<{ id: 
   return (
     <>
       <PageHeader
-        eyebrow="Run detail"
         title={`Run ${run.id.slice(0, 8)}`}
         description={
           <>

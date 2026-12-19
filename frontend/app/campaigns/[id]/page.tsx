@@ -30,7 +30,7 @@ export default async function CampaignDetailPage({
     if (campaignResult.status === 404) notFound();
     return (
       <>
-        <PageHeader eyebrow="Campaign" title="Campaign" />
+        <PageHeader title="Campaign" />
         <ErrorPanel message={campaignResult.error ?? "Unknown error"} />
       </>
     );
@@ -42,7 +42,6 @@ export default async function CampaignDetailPage({
   return (
     <>
       <PageHeader
-        eyebrow="Campaign"
         title={campaign.name}
         description={campaign.description ?? undefined}
         actions={

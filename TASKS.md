@@ -228,6 +228,23 @@ test or the POC.
       (3 passing) covers every column, directions, pagination/filter interplay
       and validation; full suite 212 passed; ruff and frontend build clean.
 
+### Dashboard light mode and visual cleanup (19 Dec 2026)
+
+- [x] Dashboard theme tokens split into dark and light sets (including email
+      evidence classes) with a sidebar toggle; the preference is stored in
+      `localStorage` and defaults to the system color-scheme without a
+      first-paint flash.
+- [x] Removed decorative styling that obscured the evidence-first UI: page and
+      card gradients, glowing brand/status dots, sidebar backdrop blur, violet
+      badges, `ⓘ` hints, and per-page uppercase eyebrows; removed em dashes
+      from UI copy, stacked the brand label, and added a two-row mobile header
+      so the toggle stays in view beside the scrollable nav.
+- [x] Playwright checks across overview, jobs, companies, people, applications,
+      campaigns, runs, settings, job hunt and detail pages: no console errors,
+      all audited visible text meets 4.5:1 contrast in both themes, toggle
+      persists across reloads, and mobile/compact-rail layouts keep the toggle
+      visible; `npx tsc --noEmit` and `npm run build` clean.
+
 ### Audit remediation (16 Dec 2026)
 
 - [x] Inferred contacts can no longer be upgraded to `domain_validated` by an

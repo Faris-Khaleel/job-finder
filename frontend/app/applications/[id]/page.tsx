@@ -27,7 +27,7 @@ export default async function ApplicationDetailPage({
     if (status === 404) notFound();
     return (
       <>
-        <PageHeader eyebrow="Application" title="Application" />
+        <PageHeader title="Application" />
         <ErrorPanel message={error ?? "Unknown error"} />
       </>
     );
@@ -36,7 +36,6 @@ export default async function ApplicationDetailPage({
   return (
     <>
       <PageHeader
-        eyebrow="Application record"
         title={application.job_title ?? "Untitled role"}
         description={
           <span>

@@ -36,7 +36,6 @@ export default async function CompaniesPage({ searchParams }: { searchParams: Se
   return (
     <>
       <PageHeader
-        eyebrow="Entity graph"
         title="Companies"
         description="Deduplicated by registrable domain. Every field carries the source URL that produced it."
         actions={

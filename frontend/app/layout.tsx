@@ -17,14 +17,17 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "LeadForge — contact intelligence",
+  title: "LeadForge | Contact intelligence",
   description: "Self-hosted company and professional contact discovery.",
 };
 
+const themeScript = `(function(){try{var t=localStorage.getItem("leadforge-theme");if(t!=="light"&&t!=="dark"){t=window.matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";}document.documentElement.dataset.theme=t;}catch(e){document.documentElement.dataset.theme="dark";}})();`;
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${inter.variable} ${plexMono.variable}`}>
+    <html lang="en" suppressHydrationWarning className={`${inter.variable} ${plexMono.variable}`}>
       <body>
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <div className="app-shell">
           <Sidebar />
           <main className="main">{children}</main>

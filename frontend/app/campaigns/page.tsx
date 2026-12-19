@@ -11,7 +11,6 @@ export default async function CampaignsPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Discovery"
         title="Campaigns"
         description="A campaign defines who to look for and how many contacts each company should yield. Running one only reads public sources."
       />
