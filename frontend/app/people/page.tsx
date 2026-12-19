@@ -50,7 +50,6 @@ export default async function PeoplePage({ searchParams }: { searchParams: Searc
   return (
     <>
       <PageHeader
-        eyebrow="Contact graph"
         title="People"
         description="Profiles are linked to a company through evidence, then scored. Approval is a human decision and is required before export."
         actions={

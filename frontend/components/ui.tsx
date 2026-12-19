@@ -3,12 +3,10 @@ import type { ReactNode } from "react";
 import { formatDateTime, scoreTone, titleCase } from "@/lib/format";
 
 export function PageHeader({
-  eyebrow,
   title,
   description,
   actions,
 }: {
-  eyebrow?: string;
   title: string;
   description?: ReactNode;
   actions?: ReactNode;
@@ -16,7 +14,6 @@ export function PageHeader({
   return (
     <header className="page-head">
       <div>
-        {eyebrow ? <div className="eyebrow">{eyebrow}</div> : null}
         <h1>{title}</h1>
         {description ? <p className="subtle" style={{ margin: "8px 0 0" }}>{description}</p> : null}
       </div>
@@ -30,20 +27,15 @@ export function StatCard({
   value,
   foot,
   accent = false,
-  hint,
 }: {
   label: string;
   value: ReactNode;
   foot?: ReactNode;
   accent?: boolean;
-  hint?: string;
 }) {
   return (
     <div className={`card stat${accent ? " accent" : ""}`}>
-      <div className="stat-label">
-        <span>{label}</span>
-        {hint ? <span title={hint}>ⓘ</span> : null}
-      </div>
+      <div className="stat-label">{label}</div>
       <div className="stat-value">{value}</div>
       {foot ? <div className="stat-foot">{foot}</div> : null}
     </div>
@@ -104,7 +96,7 @@ export function ClassificationBadge({ value }: { value: string | null }) {
       : value === "provider_verified"
         ? "info"
         : value === "domain_validated"
-          ? "violet"
+          ? "neutral"
           : value === "catch_all"
             ? "warn"
             : value === "invalid" || value === "unavailable"
@@ -150,9 +142,7 @@ export function ApplicationStatusBadge({ status }: { status: string }) {
           ? "warn"
           : status === "rejected" || status === "not_relevant"
             ? "bad"
-            : status === "expired" || status === "closed"
-              ? "neutral"
-              : "violet";
+            : "neutral";
   return <span className={`badge ${tone}`}>{status.replace(/_/g, " ")}</span>;
 }
 
@@ -162,9 +152,7 @@ export function RoleBadge({ role }: { role: string }) {
       ? "ok"
       : role === "internal_recruiter"
         ? "info"
-        : role === "agency_recruiter"
-          ? "violet"
-          : "neutral";
+        : "neutral";
   return <span className={`badge ${tone}`}>{role.replace(/_/g, " ")}</span>;
 }
 

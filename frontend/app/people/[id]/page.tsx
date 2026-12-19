@@ -52,7 +52,7 @@ export default async function PersonDetailPage({ params }: { params: Promise<{ i
     if (status === 404) notFound();
     return (
       <>
-        <PageHeader eyebrow="Person" title="Person" />
+        <PageHeader title="Person" />
         <ErrorPanel message={error ?? "Unknown error"} />
       </>
     );
@@ -72,7 +72,6 @@ export default async function PersonDetailPage({ params }: { params: Promise<{ i
   return (
     <>
       <PageHeader
-        eyebrow="Person record"
         title={person.full_name}
         description={
           <>

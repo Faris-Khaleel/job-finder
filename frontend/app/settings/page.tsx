@@ -20,7 +20,6 @@ export default async function SettingsPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Operator controls"
         title="Settings"
         description="Scoring weights, verification policy and provider switches. Paid providers stay disabled unless a key is configured and their flag is turned on."
       />

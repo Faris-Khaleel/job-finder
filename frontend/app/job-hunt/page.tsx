@@ -11,7 +11,7 @@ function ExtLink({ href, label, context }: { href: string; label?: string; conte
       href={href}
       target="_blank"
       rel="noreferrer"
-      aria-label={context ? `${context} — ${text} (opens in a new tab)` : `${text} (opens in a new tab)`}
+      aria-label={context ? `${context}: ${text} (opens in a new tab)` : `${text} (opens in a new tab)`}
     >
       {text} <ExternalIcon width={9} height={9} />
     </a>
@@ -33,7 +33,7 @@ export default async function JobHuntPage() {
   if (!data) {
     return (
       <>
-        <PageHeader eyebrow="Firecrawl Alexandria" title="Job hunt" />
+        <PageHeader title="Job hunt" />
         <ErrorPanel message={error ?? "Unknown error"} />
       </>
     );
@@ -45,8 +45,7 @@ export default async function JobHuntPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Firecrawl Alexandria · CV-tuned search"
-        title={data.profile.name ? `Job hunt — ${data.profile.name}` : "Job hunt"}
+        title={data.profile.name ? `Job hunt: ${data.profile.name}` : "Job hunt"}
         description={
           <>
             Jobs, hiring executives, recent activity and outreach drafts for {data.profile.location}, last{" "}
@@ -78,7 +77,7 @@ export default async function JobHuntPage() {
           <StatCard
             label="Verified emails"
             value={s.verified_emails ?? "—"}
-            foot="lookup failed (429) — not a zero"
+            foot="lookup failed (429), not a zero"
           />
         </div>
 
@@ -219,7 +218,7 @@ export default async function JobHuntPage() {
 
           <section className="card">
             <div className="card-head">
-              <h2>Salary benchmark — not usable</h2>
+              <h2>Salary benchmark not usable</h2>
               <span className="badge bad">{bench.confidence_grade}</span>
             </div>
             <div className="card-body">
@@ -237,7 +236,7 @@ export default async function JobHuntPage() {
                 <summary className="subtle" style={{ cursor: "pointer", fontSize: 12 }}>
                   Raw provider output (unreliable)
                 </summary>
-                <dl className="kv" style={{ marginTop: 8, opacity: 0.75 }}>
+                <dl className="kv" style={{ marginTop: 8 }}>
                   <dt>Median (p50)</dt>
                   <dd className="mono">{bench.median}</dd>
                   <dt>25th percentile</dt>
@@ -260,7 +259,7 @@ export default async function JobHuntPage() {
 
         <section className="card">
           <div className="card-head">
-            <h2>Top 3 companies — who owns the hire</h2>
+            <h2>Top 3 companies and who owns the hire</h2>
             <span className="mono faint">2 executives per company</span>
           </div>
           <div className="card-body stack">
@@ -369,7 +368,7 @@ export default async function JobHuntPage() {
                     <ExtLink
                       href={act.newest_own.url}
                       label="source"
-                      context={`${act.person} — ${act.newest_own.date}`}
+                      context={`${act.person} · ${act.newest_own.date}`}
                     />
                     {act.newest_own.note ? (
                       <div className="cell-sub">{act.newest_own.note}</div>
@@ -387,7 +386,7 @@ export default async function JobHuntPage() {
                         <ExtLink
                           href={item.url}
                           label="link"
-                          context={`${act.person} — ${item.text}`}
+                          context={`${act.person}: ${item.text}`}
                         />
                       </li>
                     ))}

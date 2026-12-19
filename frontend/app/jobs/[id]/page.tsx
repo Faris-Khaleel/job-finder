@@ -32,7 +32,7 @@ export default async function JobDetailPage({
     if (status === 404) notFound();
     return (
       <>
-        <PageHeader eyebrow="Job" title="Job" />
+        <PageHeader title="Job" />
         <ErrorPanel message={error ?? "Unknown error"} />
       </>
     );
@@ -46,7 +46,6 @@ export default async function JobDetailPage({
   return (
     <>
       <PageHeader
-        eyebrow="Job record"
         title={job.title}
         description={
           <span>

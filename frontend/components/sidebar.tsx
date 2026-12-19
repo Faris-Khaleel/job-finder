@@ -13,6 +13,7 @@ import {
   TargetIcon,
   UsersIcon,
 } from "./icons";
+import { ThemeToggle } from "./theme-toggle";
 
 const NAV = [
   { href: "/", label: "Overview", icon: GridIcon },
@@ -34,7 +35,7 @@ export function Sidebar() {
         <span className="brand-mark">L</span>
         <span className="brand-text">
           <span className="brand-name">LeadForge</span>
-          <span className="brand-sub">contact intel</span>
+          <span className="brand-sub">job &amp; contact search</span>
         </span>
       </Link>
 
@@ -57,6 +58,10 @@ export function Sidebar() {
           );
         })}
       </nav>
+
+      <div className="sidebar-tools">
+        <ThemeToggle />
+      </div>
 
       <div className="sidebar-foot">
         <div>
