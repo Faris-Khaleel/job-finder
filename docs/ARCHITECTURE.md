@@ -298,7 +298,8 @@ The browser never sees the API key: server components call
 `/api/proxy/[...path]`, which forwards to FastAPI with the key injected
 server-side. The proxy is same-origin, which also avoids CORS in production.
 
-Pages: Overview, Jobs (+detail, with tailored-CV panel), Applications
+Pages: Overview, Jobs (+detail, with filters, sortable column headers and
+tailored-CV panel), Applications
 (+detail), Companies (+detail), People (+detail), Campaigns (+detail), Runs
 (+detail), Settings, Job hunt.
 
