@@ -14,14 +14,14 @@ import {
 } from "@/components/ui";
 
 const CLASS_COLORS: Record<string, string> = {
-  publicly_published: "#bdf25a",
-  provider_verified: "#74b9ff",
-  domain_validated: "#b7a6ff",
-  catch_all: "#f5b95a",
-  inferred: "#8b969f",
-  unverified: "#5e6870",
-  invalid: "#f2777a",
-  unavailable: "#3a434b",
+  publicly_published: "var(--class-published)",
+  provider_verified: "var(--class-verified)",
+  domain_validated: "var(--class-domain)",
+  catch_all: "var(--class-catch-all)",
+  inferred: "var(--class-inferred)",
+  unverified: "var(--class-unverified)",
+  invalid: "var(--class-invalid)",
+  unavailable: "var(--class-unavailable)",
 };
 
 export default async function OverviewPage() {
@@ -30,7 +30,7 @@ export default async function OverviewPage() {
   if (!data) {
     return (
       <>
-        <PageHeader eyebrow="Workspace" title="Overview" />
+        <PageHeader title="Overview" />
         <ErrorPanel message={error ?? "Unknown error"} />
       </>
     );
@@ -46,7 +46,6 @@ export default async function OverviewPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Workspace · live database"
         title="Overview"
         description="Companies, people and contact evidence collected by the local pipeline. Nothing here is sent anywhere."
         actions={
@@ -104,7 +103,7 @@ export default async function OverviewPage() {
           <StatCard
             label="Follow-ups due"
             value={data.followups_due}
-            foot="manual outreach only — nothing sent"
+            foot="manual outreach only, nothing sent"
           />
           <StatCard
             label="Active runs"
@@ -186,7 +185,7 @@ export default async function OverviewPage() {
                         key={key}
                         style={{
                           width: `${totalClassified ? (count / totalClassified) * 100 : 0}%`,
-                          background: CLASS_COLORS[key] ?? "#5e6870",
+                          background: CLASS_COLORS[key] ?? "var(--class-unverified)",
                         }}
                         title={`${key}: ${count}`}
                       />
@@ -199,7 +198,7 @@ export default async function OverviewPage() {
                       <span className="legend-item" key={key}>
                         <span
                           className="legend-swatch"
-                          style={{ background: CLASS_COLORS[key] ?? "#5e6870" }}
+                          style={{ background: CLASS_COLORS[key] ?? "var(--class-unverified)" }}
                         />
                         {key.replace(/_/g, " ")} <span className="mono faint">{count}</span>
                       </span>

@@ -10,7 +10,6 @@ export default async function RunsPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Pipeline"
         title="Discovery runs"
         description="Every stage is a row in the task queue. Failed tasks retry with backoff and resume from where they stopped."
       />

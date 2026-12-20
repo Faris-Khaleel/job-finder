@@ -158,6 +158,10 @@ Everything is in the dashboard at <http://localhost:3000>:
 | `/job-hunt` | Your private Firecrawl job-hunt report: fits, people, activity, drafts |
 | `/settings` | Scoring weights, thresholds, retention, suppression list |
 
+The sidebar theme control switches between dark and light mode. The choice is
+stored in the browser; with no saved choice, the dashboard follows the system
+color-scheme preference.
+
 Typical loop:
 
 1. Add or discover a company (`/companies`).

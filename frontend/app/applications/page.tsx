@@ -64,7 +64,6 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
   return (
     <>
       <PageHeader
-        eyebrow="Application tracker"
         title="Applications"
         description="Every status change is validated and appended to an audit history. The tracker records manual actions and never sends messages or submits applications."
         actions={
