@@ -16,6 +16,18 @@ from app.pipeline.context import ProviderBundle, build_providers
 from app.pipeline.stages import STAGES, StageResult
 
 ROOT_STAGE = "discover_companies"
+AUTOMATED_STAGES = {
+    "discover_jobs",
+    "discover_job_listings",
+    "scheduled_discovery",
+    "watchlist_discovery",
+    "autopilot_submissions",
+    "reconcile_submissions",
+    "email_sync",
+    "daily_summary",
+    "expire_jobs",
+    "score_jobs",
+}
 logger = logging.getLogger("leadforge.pipeline")
 
 
@@ -65,6 +77,9 @@ def create_run(
     triggered_by: str = "manual",
     start_stage: str | None = None,
     payload: dict | None = None,
+    schedule_id=None,
+    scheduled_for: datetime | None = None,
+    run_kind: str | None = None,
 ) -> DiscoveryRun:
     run = DiscoveryRun(
         campaign_id=campaign_id,
@@ -72,6 +87,9 @@ def create_run(
         stage=start_stage or ROOT_STAGE,
         triggered_by=triggered_by,
         stats={"tasks_total": 0, "tasks_completed": 0, "tasks_failed": 0, "by_stage": {}},
+        schedule_id=schedule_id,
+        scheduled_for=scheduled_for,
+        run_kind=run_kind,
     )
     db.add(run)
     db.flush()
@@ -179,6 +197,15 @@ def _execute_task(
         task.finished_at = utcnow()
         db.commit()
         return None
+    if task.stage in AUTOMATED_STAGES:
+        from app.services.automation_policy import automation_halted
+
+        if automation_halted(db):
+            task.status = "skipped"
+            task.error = "halted by global emergency stop"
+            task.finished_at = utcnow()
+            db.commit()
+            return None
 
     if run and run.status in {"pending", "completed"}:
         run.status = "running"

@@ -136,3 +136,54 @@ export function classificationLabel(value: string | null): string {
       return value ? titleCase(value) : "No email";
   }
 }
+
+/** Display a timestamp in the scheduler timezone (Asia/Dubai). */
+export function formatDubai(value: string | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Dubai",
+    weekday: "short",
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+}
+
+export function recurrenceLabel(recurrence: Record<string, unknown> | null | undefined): string {
+  if (!recurrence) return "—";
+  const kind = String(recurrence.kind ?? "interval");
+  if (kind === "daily") {
+    return `Daily at ${String(recurrence.time ?? "02:00")} (Asia/Dubai)`;
+  }
+  const minutes = Number(recurrence.minutes ?? 0);
+  const span =
+    minutes >= 60 && minutes % 60 === 0
+      ? `every ${minutes / 60}h`
+      : `every ${minutes}m`;
+  const anchor = recurrence.anchor ? `, anchored ${String(recurrence.anchor)}` : "";
+  return `${span}${anchor} (Asia/Dubai)`;
+}
+
+export function hoursLabel(value: number | null | undefined): string {
+  if (value == null) return "—";
+  if (value < 1) return `${Math.round(value * 60)}m`;
+  if (value < 48) return `${value.toFixed(1)}h`;
+  return `${(value / 24).toFixed(1)}d`;
+}
+
+export function timeUntil(value: string | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(value).getTime();
+  if (Number.isNaN(date)) return "—";
+  const delta = date - Date.now();
+  if (delta <= 0) return relativeTime(value);
+  const minutes = Math.round(delta / 60000);
+  if (minutes < 60) return `in ${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `in ${hours}h`;
+  return `in ${Math.round(hours / 24)}d`;
+}

@@ -55,6 +55,10 @@ class CompanyOut(ORMModel):
     discovered_at: datetime
     last_enriched_at: datetime | None = None
     freshness_expires_at: datetime | None = None
+    automation_allowed: bool = False
+    automation_allowed_by: str | None = None
+    automation_allowed_at: datetime | None = None
+    automation_block_reason: str | None = None
 
 
 class CompanyDetail(CompanyOut):
@@ -80,6 +84,9 @@ class CompanyUpdate(BaseModel):
     industry: str | None = None
     hq_city: str | None = None
     hq_country: str | None = None
+    automation_allowed: bool | None = None
+    automation_block_reason: str | None = None
+    actor_id: str | None = None
 
 
 # --- people ----------------------------------------------------------------
@@ -211,6 +218,16 @@ class JobOut(ORMModel):
     posted_at: datetime | None = None
     expires_at: datetime | None = None
     is_active: bool
+    status: str | None = None
+    fingerprint: str | None = None
+    content_hash: str | None = None
+    description_hash: str | None = None
+    description_fetched_at: datetime | None = None
+    description_insufficient: bool = False
+    last_verified_at: datetime | None = None
+    closed_at: datetime | None = None
+    close_reason: str | None = None
+    repost_of_id: str | None = None
     relevance_score: float = 0.0
     relevance_breakdown: dict[str, Any] | None = None
     first_seen_at: datetime | None = None
@@ -253,6 +270,12 @@ class JobMatchOut(BaseModel):
     recommended_cv_id: str | None = None
     recommended_cv: dict[str, Any] | None = None
     scored_at: datetime | None = None
+    eligibility_status: str | None = None
+    eligibility_reasons: list[dict[str, Any]] = Field(default_factory=list)
+    explanation: dict[str, Any] = Field(default_factory=dict)
+    skip_reason: str | None = None
+    hard_blockers: list[str] = Field(default_factory=list)
+    qualified_at: datetime | None = None
 
 
 class JobContactOut(BaseModel):
@@ -314,6 +337,10 @@ class JobDetailOut(JobOut):
     tailored_cvs: list[JobCVOut] = Field(default_factory=list)
     contacts: list[JobContactOut] = Field(default_factory=list)
     applications: list[dict[str, Any]] = Field(default_factory=list)
+    qualification: dict[str, Any] | None = None
+    provenance: list[dict[str, Any]] = Field(default_factory=list)
+    lifecycle: list[dict[str, Any]] = Field(default_factory=list)
+    repost_of: dict[str, Any] | None = None
 
 
 class CandidateCVOut(ORMModel):
@@ -329,6 +356,12 @@ class CandidateCVOut(ORMModel):
     is_default: bool
     is_active: bool
     notes: str | None = None
+    variant_key: str | None = None
+    role_family: str | None = None
+    content_hash: str | None = None
+    approved_for_autopilot: bool = False
+    approved_by: str | None = None
+    approved_at: datetime | None = None
 
 
 class CandidateProfileOut(ORMModel):
@@ -354,6 +387,16 @@ class CandidateProfileOut(ORMModel):
     excluded_keywords: list[str] | None = None
     excluded_companies: list[str] | None = None
     min_match_score: float | None = None
+    application_mode: str = "approval"
+    work_authorization_countries: list[str] | None = None
+    work_authorization_status: str | None = None
+    notice_period_days: int | None = None
+    languages: list[str] | None = None
+    relocation_allowed: bool | None = None
+    autopilot_min_score: float = 85.0
+    max_applications_per_day: int = 10
+    seniority_target: str | None = None
+    role_families: list[str] | None = None
     is_active: bool
     notes: str | None = None
     cvs: list[CandidateCVOut] = Field(default_factory=list)
@@ -381,6 +424,16 @@ class CandidateProfileCreate(BaseModel):
     excluded_keywords: list[str] | None = None
     excluded_companies: list[str] | None = None
     min_match_score: float | None = Field(default=None, ge=0, le=100)
+    application_mode: str = "approval"
+    work_authorization_countries: list[str] | None = None
+    work_authorization_status: str | None = None
+    notice_period_days: int | None = Field(default=None, ge=0, le=365)
+    languages: list[str] | None = None
+    relocation_allowed: bool | None = None
+    autopilot_min_score: float = Field(default=85.0, ge=85, le=100)
+    max_applications_per_day: int = Field(default=10, ge=1, le=50)
+    seniority_target: str | None = None
+    role_families: list[str] | None = None
     is_active: bool = True
     notes: str | None = None
 
@@ -406,6 +459,16 @@ class CandidateProfileUpdate(BaseModel):
     excluded_keywords: list[str] | None = None
     excluded_companies: list[str] | None = None
     min_match_score: float | None = Field(default=None, ge=0, le=100)
+    application_mode: str | None = None
+    work_authorization_countries: list[str] | None = None
+    work_authorization_status: str | None = None
+    notice_period_days: int | None = Field(default=None, ge=0, le=365)
+    languages: list[str] | None = None
+    relocation_allowed: bool | None = None
+    autopilot_min_score: float | None = Field(default=None, ge=85, le=100)
+    max_applications_per_day: int | None = Field(default=None, ge=1, le=50)
+    seniority_target: str | None = None
+    role_families: list[str] | None = None
     is_active: bool | None = None
     notes: str | None = None
 
@@ -463,6 +526,9 @@ class ApplicationCreate(BaseModel):
     follow_up_at: datetime | None = None
     applied_at: datetime | None = None
     interview_at: datetime | None = None
+    approval_status: str | None = None
+    actor_id: str | None = None
+    mode: str | None = None
 
 
 class ApplicationUpdate(BaseModel):
@@ -472,6 +538,10 @@ class ApplicationUpdate(BaseModel):
     interview_at: datetime | None = None
     cv_id: uuid.UUID | None = None
     note: str | None = None
+    approval_status: str | None = None
+    decision: str | None = None
+    decision_reason: str | None = None
+    actor_id: str | None = None
 
 
 class ApplicationOut(BaseModel):
@@ -485,6 +555,7 @@ class ApplicationOut(BaseModel):
     workplace_type: str | None = None
     job_url: str | None = None
     job_is_active: bool | None = None
+    job_status: str | None = None
     provider: str | None = None
     board: str | None = None
     profile_id: uuid.UUID | None = None
@@ -501,6 +572,30 @@ class ApplicationOut(BaseModel):
     created_at: datetime | None = None
     updated_at: datetime | None = None
     match: dict[str, Any] | None = None
+    score: float | None = None
+    eligibility_status: str | None = None
+    passed_threshold: bool | None = None
+    skip_reason: str | None = None
+    qualified_at: datetime | None = None
+    recommended_cv: dict[str, Any] | None = None
+    approval_status: str | None = None
+    decision_reason: str | None = None
+    blocked_reason: str | None = None
+    manual_handoff_reason: str | None = None
+    approved_by: str | None = None
+    approved_at: datetime | None = None
+    decision_by: str | None = None
+    decided_at: datetime | None = None
+    decision_locked: bool = False
+    mode_at_submission: str | None = None
+    submission_fingerprint: str | None = None
+    next_action_at: datetime | None = None
+    submission_status: str | None = None
+    submission_channel: str | None = None
+    submission_confirmation_ref: str | None = None
+    submission_note: str | None = None
+    submitted_at: datetime | None = None
+    approved_package_id: str | None = None
 
 
 class ApplicationEventOut(ORMModel):
@@ -513,6 +608,8 @@ class ApplicationEventOut(ORMModel):
     payload: dict[str, Any] | None = None
     occurred_at: datetime
     created_by: str
+    actor_type: str | None = None
+    actor_id: str | None = None
     created_at: datetime
 
 
@@ -684,11 +781,15 @@ class RunOut(ORMModel):
     stats: dict[str, Any] | None = None
     error: str | None = None
     triggered_by: str
+    schedule_id: uuid.UUID | None = None
+    scheduled_for: datetime | None = None
+    run_kind: str | None = None
     created_at: datetime
 
 
 class TaskOut(ORMModel):
     id: uuid.UUID
+    company_id: uuid.UUID | None = None
     stage: str
     task_type: str
     status: str
@@ -814,3 +915,254 @@ class ExportRecord(BaseModel):
 
 CompanyDetail.model_rebuild()
 PersonDetail.model_rebuild()
+
+
+# --- POC platform: intake, approvals, schedules, policy, analytics ---------
+
+
+class JobIntakeRequest(BaseModel):
+    url: str = Field(min_length=8, max_length=2048)
+    company_name: str | None = Field(default=None, max_length=255)
+
+
+class RescoreRequest(BaseModel):
+    job_ids: list[uuid.UUID] | None = None
+    limit: int | None = Field(default=None, ge=1, le=5000)
+    actor_id: str | None = None
+
+
+class ApprovalQueueOut(BaseModel):
+    items: list[dict[str, Any]] = Field(default_factory=list)
+    total: int
+    counts: dict[str, int] = Field(default_factory=dict)
+    limit: int = 50
+    offset: int = 0
+    sort: str = "score"
+    order: str = "desc"
+
+
+class ScheduleCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    kind: str
+    recurrence: dict[str, Any]
+    timezone: str = "Asia/Dubai"
+    enabled: bool = True
+    config: dict[str, Any] | None = None
+    actor_id: str | None = None
+
+
+class ScheduleUpdate(BaseModel):
+    recurrence: dict[str, Any] | None = None
+    config: dict[str, Any] | None = None
+    timezone: str | None = None
+    enabled: bool | None = None
+    actor_id: str | None = None
+
+
+class AutomationPolicyUpdate(BaseModel):
+    autopilot_enabled: bool | None = None
+    emergency_stop: bool | None = None
+    max_applications_per_day: int | None = None
+    min_autopilot_score: float | None = None
+    require_employer_permission: bool | None = None
+    email_send_enabled: bool | None = None
+    scheduler_timezone: str | None = None
+    actor_id: str | None = None
+
+
+class EmergencyStopRequest(BaseModel):
+    reason: str | None = None
+    actor_id: str | None = None
+
+
+class WatchlistCreate(BaseModel):
+    company_id: uuid.UUID
+    priority: str = "normal"
+    enabled: bool = True
+    check_interval_minutes: int = Field(default=60, ge=5, le=1440)
+    actor_id: str | None = None
+
+
+class WatchlistUpdate(BaseModel):
+    priority: str | None = None
+    enabled: bool | None = None
+    check_interval_minutes: int | None = Field(default=None, ge=5, le=1440)
+    actor_id: str | None = None
+
+
+# --- Phase 2/3/4 autopilot schemas ----------------------------------------
+
+
+class AnswerBankCreate(BaseModel):
+    profile_id: uuid.UUID
+    key: str = Field(min_length=1, max_length=120)
+    category: str = "general"
+    question: str | None = None
+    answer_text: str | None = None
+    structured_value: dict[str, Any] | None = None
+    is_sensitive: bool | None = None
+    requires_explicit_approval: bool | None = None
+    active: bool = True
+    notes: str | None = None
+    approve: bool = False
+    actor_id: str | None = None
+
+
+class AnswerBankUpdate(BaseModel):
+    category: str | None = None
+    question: str | None = None
+    answer_text: str | None = None
+    structured_value: dict[str, Any] | None = None
+    is_sensitive: bool | None = None
+    requires_explicit_approval: bool | None = None
+    active: bool | None = None
+    notes: str | None = None
+    approve: bool | None = None
+    actor_id: str | None = None
+
+
+class CandidateCVApproveRequest(BaseModel):
+    approved: bool = True
+    role_family: str | None = None
+    variant_key: str | None = None
+    actor_id: str | None = None
+
+
+class PackageRequest(BaseModel):
+    cover_letter_md: str | None = None
+    introduction: str | None = None
+    recruiter_message: str | None = None
+    source_html: str | None = None
+    extra_questions: list[dict[str, Any]] | None = None
+    actor_id: str | None = None
+
+
+class PackageApproveRequest(BaseModel):
+    package_id: uuid.UUID | None = None
+    require_autopilot_cv: bool = False
+    actor_id: str | None = None
+
+
+class PackageRejectRequest(BaseModel):
+    package_id: uuid.UUID | None = None
+    reason: str | None = None
+    actor_id: str | None = None
+
+
+class SubmitApplicationRequest(BaseModel):
+    channel: str | None = None
+    mode: Literal["approval", "autopilot"] | None = None
+    reason: str | None = None
+    actor_id: str | None = None
+
+
+class ManualHandoffConfirmRequest(BaseModel):
+    confirmation_ref: str | None = None
+    note: str | None = None
+    evidence_content: str | None = None
+    actor_id: str | None = None
+
+
+class SubmissionReconcileRequest(BaseModel):
+    decision: Literal["submitted", "retry", "keep"]
+    confirmation_ref: str | None = None
+    note: str | None = None
+    actor_id: str | None = None
+
+
+class WithdrawApplicationRequest(BaseModel):
+    reason: str | None = None
+    actor_id: str | None = None
+
+
+class SecretCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    value: str | dict[str, Any]
+    kind: str = "generic"
+    scopes: list[str] | None = None
+    actor_id: str | None = None
+
+
+class ApiKeyCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    scopes: list[str] | None = None
+    expires_at: datetime | None = None
+    actor_id: str | None = None
+
+
+class CompanyAutomationRequest(BaseModel):
+    allowed: bool
+    reason: str | None = None
+    actor_id: str | None = None
+
+
+class EmailAccountConnectRequest(BaseModel):
+    provider: Literal["gmail", "microsoft", "microsoft365", "graph", "imap", "smtp"]
+    email_address: str = Field(min_length=3, max_length=255)
+    config: dict[str, Any] | None = None
+    actor_id: str | None = None
+
+
+class EmailClassifyRequest(BaseModel):
+    category: Literal[
+        "application_confirmation",
+        "recruiter_reply",
+        "interview_invitation",
+        "assessment_request",
+        "rejection",
+        "offer",
+        "information_request",
+        "other",
+    ]
+    actor_id: str | None = None
+
+
+class EmailLinkRequest(BaseModel):
+    application_id: uuid.UUID
+    actor_id: str | None = None
+
+
+class ReplyDraftCreateRequest(BaseModel):
+    body_md: str | None = None
+    actor_id: str | None = None
+
+
+class EmailDraftActionRequest(BaseModel):
+    actor_id: str | None = None
+
+
+class OutreachApproveRequest(BaseModel):
+    actor_id: str | None = None
+
+
+class InterviewCreateRequest(BaseModel):
+    application_id: uuid.UUID | None = None
+    thread_id: uuid.UUID | None = None
+    round_name: str | None = None
+    kind: str = "video"
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    timezone: str = "Asia/Dubai"
+    location: str | None = None
+    meeting_url: str | None = None
+    interviewers: list[Any] | None = None
+    status: str = "scheduled"
+    source: str = "manual"
+    confirmed_by_human: bool = True
+    notes: str | None = None
+    actor_id: str | None = None
+
+
+class InterviewUpdateRequest(BaseModel):
+    round_name: str | None = None
+    kind: str | None = None
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    timezone: str | None = None
+    location: str | None = None
+    meeting_url: str | None = None
+    interviewers: list[Any] | None = None
+    status: str | None = None
+    confirmed_by_human: bool | None = None
+    notes: str | None = None
+    actor_id: str | None = None

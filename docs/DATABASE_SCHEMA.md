@@ -167,6 +167,10 @@ Canonical role a person applies to. `id`, `company_id`, `title`, `department`,
 `skills` json, `experience_range`, `posted_at`, `expires_at`,
 `relevance_score`/`relevance_breakdown`, `is_active`, `last_seen_at`, `raw`.
 Unique on `(company_id, url)`. Distinct roles/cities are never merged.
+POC additions: `status` (`open`/`closed`/`expired`), `fingerprint` (company +
+title + city), `content_hash`, `description_hash`, `description_fetched_at`,
+`description_insufficient`, `last_verified_at`, `closed_at`, `close_reason`,
+`repost_of_id` (self-FK, `SET NULL`).
 
 ### `job_sources`
 
@@ -175,6 +179,8 @@ One provider record per posting, preserving provenance: `id`, `job_id`,
 `company_name`, `location`, `posted_at`, `expires_at`, `is_active`,
 `first_seen_at`, `last_seen_at`, `raw` json.
 Unique on `(provider, board, external_id)` and `(provider, url)`.
+POC additions: `status` (`active`/`missing`/`gone`/`expired`),
+`last_successful_poll_at`, `missing_polls`, `http_status`.
 
 ## Candidate matching and application tracking
 
@@ -186,6 +192,11 @@ Job-seeker preferences used by deterministic matching: `name` unique, `summary`,
 `industries`, `skills`, salary fields, `work_authorization`,
 `requires_sponsorship`, `excluded_titles`, `excluded_keywords`,
 `excluded_companies`, `min_match_score`, `is_active`, `notes`.
+POC additions (all operator supplied): `application_mode` (default `approval`),
+`work_authorization_countries` json, `work_authorization_status`,
+`notice_period_days`, `languages` json, `relocation_allowed`,
+`autopilot_min_score` (default 85), `max_applications_per_day` (default 10),
+`seniority_target`, `role_families` json.
 
 ### `candidate_cvs`
 
@@ -212,6 +223,11 @@ One row per `(job_id, profile_id)`: `score` 0–100, `matching_skills`,
 `missing_skills`, `disqualifiers`, `reasons`, `breakdown` json (component
 scores/weights, threshold, optional LLM adjustment), `recommended_cv_id`,
 `scoring_version`, `llm_used`, `scored_at`.
+POC additions: `eligibility_status` (`eligible`/`needs_review`/`ineligible`),
+`eligibility_reasons` json (rule, status, profile_fact, evidence),
+`explanation` json (version, score, threshold, eligibility, components, hard
+blockers, skip reason, description quality, recommended CV, legacy score),
+`threshold`, `passed_threshold`, `skip_reason`, `qualified_at`.
 
 ### `job_contacts`
 
@@ -225,13 +241,19 @@ Unique on `(job_id, person_id)`.
 Single application per job: `job_id` unique, `profile_id`, `cv_id`, `status`
 (one of the 12 lifecycle statuses), `notes`, `follow_up_at`, `applied_at`,
 `interview_at`, `last_contact_at`, `closed_at`, `created_by`.
+POC approval additions: `approval_status` (`qualified`/`awaiting_approval`/
+`approved`/`rejected`/`needs_info`, default `qualified`), `decision_reason`,
+`blocked_reason`, `manual_handoff_reason`, `approved_by`, `approved_at`,
+`decision_by`, `decided_at`, `decision_locked`, `mode_at_submission`,
+`submission_fingerprint`, `next_action_at`.
 
 ### `application_events`
 
 Append-only audit: `application_id`, `kind` (`created`, `status_change`,
-`update`, `note`, `contact_planned`, `contact_logged`, `contact_updated`),
+`update`, `note`, `contact_planned`, `contact_logged`, `contact_updated`,
+`approval_queued`, `approval_decision`, `approval_status_change`),
 `from_status`, `to_status`, `note`, `payload` json, `occurred_at`,
-`created_by`.
+`created_by`, `actor_type`, `actor_id`.
 
 ### `application_contacts`
 
@@ -239,6 +261,84 @@ Append-only audit: `application_id`, `kind` (`created`, `status_change`,
 `role_type`, `channel`, `status` (`planned`, `contacted`, `responded`,
 `bounced`, `skipped`), `draft_text`, `notes`, `contacted_at`, `follow_up_at`.
 Unique on `(application_id, person_id, channel)` to refuse duplicate outreach.
+
+### POC platform tables (migration `d9e0f1a2b3c4`)
+
+- `schedules` — `name` unique, `kind` (`discovery`/`watchlist`/`expiry`),
+  `timezone` (Asia/Dubai), `recurrence` json, `enabled`, `paused_at`,
+  `next_run_at`, `last_run_at`, `config` json, `created_by`, `updated_by`.
+  `discovery_runs` gained `schedule_id`, `scheduled_for`, `run_kind` with a
+  unique `(schedule_id, scheduled_for)` slot constraint.
+- `company_watchlist` — `company_id` unique, `priority`
+  (`urgent`/`high`/`normal`/`low`), `enabled`, `check_interval_minutes`,
+  `last_checked_at`.
+- `job_field_evidence` — append-only provenance: `job_id`, `field`,
+  `value_summary`, `source_id`, `source_url`, `extractor`, `confidence`,
+  `observed_at`.
+- `job_lifecycle_events` — append-only lifecycle: `job_id`, `source_id`,
+  `event`, `detail` json, `actor`, `observed_at`.
+- `automation_policy` — singleton row (`id=1`): `autopilot_enabled`,
+  `emergency_stop`, `max_applications_per_day`, `min_autopilot_score`,
+  `require_employer_permission`, `email_send_enabled`, `scheduler_timezone`,
+  `updated_by`.
+- `provider_state` — per-provider `status`, `last_success_at`,
+  `last_error_at`, `last_error`, `consecutive_failures`, `circuit_open_until`.
+- `audit_events` — append-only human/policy audit: `actor_type`, `actor_id`,
+  `action`, `entity_type`, `entity_id`, `payload` json (redacted),
+  `created_at`.
+
+`application_events`, `audit_events`, `job_field_evidence` and
+`job_lifecycle_events` also raise on ORM update/delete (append-only guards in
+`app.models`).
+
+### Autopilot / application engine tables (migration `f4181f9577b7`)
+
+- `answer_bank` — unique `(profile_id, key)`: `category`, `question`,
+  plain `answer_text` (non-sensitive only), `encrypted_answer` (AES-GCM
+  `<nonce>:<ciphertext>` for sensitive values), `structured_value`,
+  `is_sensitive`, `requires_explicit_approval`, `version`, `approved_by/at`,
+  `active`, `notes`.
+- `application_packages` — unique `(application_id, version)`:
+  `profile_id`, `cv_id`, `job_cv_id`, `cv_file_hash`, `cover_letter_md`,
+  `introduction`, `recruiter_message`, `answers` JSON snapshot (sensitive
+  values omitted, answer-bank id/version recorded), `content_hash`,
+  `fact_check` JSON, `generator`, `status`
+  (`draft`/`approved`/`rejected`/`superseded`), `approved_by/at`,
+  `rejection_reason`.
+- `application_questions` — per package question extraction: `source`,
+  `field_key`, `question_text`, `field_type`, `required`, `options`,
+  `is_sensitive`, `answer_bank_id`, `matched_answer_version`, `match_method`,
+  `match_confidence`, `status`.
+- `application_attempts` — unique `idempotency_key`, `application_id`,
+  `package_id`, `attempt_no`, `channel`, `adapter`, `state`
+  (`started`/`succeeded`/`failed`/`blocked`/`uncertain`),
+  `request_fingerprint`, timestamps, `worker_id`, `error_code`,
+  `error_message`, `confirmation_ref`.
+- `evidence_artifacts` — append-only submission evidence: `attempt_id`,
+  `application_id`, `kind`, `path`, `sha256`, `mime`, `bytes`, `redacted`.
+- `secrets` — `name` unique, `kind`, `ciphertext`, `nonce`, `key_version`,
+  `aad`, `scopes`, `created_by`, `rotated_at`, `last_used_at`.
+- `api_keys` — `name`, `key_prefix`, `key_hash` unique, `scopes`,
+  `revoked_at`, `expires_at`, `last_used_at`.
+- `email_accounts` — `provider`, `email_address` unique, `secret_id`, `scopes`,
+  `enabled`, `sync_cursor` JSON, `last_sync_at`, `last_error`.
+- `email_threads`, `email_messages`, `email_classifications`,
+  `email_reply_drafts` — account threads, provider messages (unique
+  `provider_message_id`), append/override classification rows, and
+  fact-checked reply drafts with draft/approved/sending/sent/failed/discarded
+  status.
+- `interviews` — `application_id`, `thread_id`, `round_name`, `kind`,
+  `starts_at`, `ends_at`, `timezone` (Asia/Dubai), `location`,
+  `meeting_url`, `interviewers` JSON, `status`, `source`,
+  `confirmed_by_human`, `notes`.
+- `daily_summaries` (`summary_date` unique, `payload`, `markdown`) and
+  `daily_metrics` (rollup unique key).
+
+Existing table additions: `companies.automation_allowed/_by/_at/_block_reason`;
+`candidate_cvs.variant_key/role_family/content_hash/approved_for_autopilot/
+approved_by/approved_at`; `job_applications.submission_status/channel/
+confirmation_ref/note/submitted_at/approved_package_id`;
+`application_contacts.content_hash/approved_by/approved_at/sent_message_id`.
 
 ### `hiring_signals`
 
@@ -374,7 +474,17 @@ Alembic revisions live in `backend/alembic/versions/`:
   application tracking (verified upgrade → downgrade → upgrade on PostgreSQL)
 - `c8d9e0f1a2b3` — additive `candidate_cvs.content_md`/`source_path` and
   `job_cvs` tailored CV table (upgrade → downgrade → upgrade verified)
+- `d9e0f1a2b3c4` — POC platform: qualification v2 fields, approval workflow
+  fields, lifecycle/provenance, `schedules`, `company_watchlist`,
+  `automation_policy`, `provider_state`, `audit_events`; applied to local
+  PostgreSQL on 21 Dec 2026.
+- `f4181f9577b7` — autopilot platform: answer bank, packages/questions,
+  attempts/evidence artifacts, secrets/api keys, email accounts/threads/
+  messages/classifications/drafts, interviews, daily summaries/metrics and
+  submission/automation columns; applied to local PostgreSQL on 21 Dec 2026.
 
 Run `alembic upgrade head` before starting the API or worker. The latest
-migration is additive and reversible; existing rows are untouched. Tests create
-the schema with `Base.metadata.create_all`. Total metadata tables: 30.
+migration is additive and reversible; existing rows are untouched (the derived
+hashes for pre-POC jobs can be filled with `leadforge backfill-job-metadata`).
+Tests create the schema with `Base.metadata.create_all`. Total metadata tables:
+52.

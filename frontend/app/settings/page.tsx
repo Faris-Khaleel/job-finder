@@ -1,21 +1,50 @@
+import Link from "next/link";
 import { tryApi } from "@/lib/api";
-import type { ProviderStatus, Settings, Suppression } from "@/lib/types";
-import { EmptyState, ErrorPanel, PageHeader, ProviderDot } from "@/components/ui";
+import type {
+  ApiKeyMetadata,
+  AutomationPolicy,
+  CandidateProfile,
+  ProviderStatus,
+  SecretMetadata,
+  Settings,
+  Suppression,
+} from "@/lib/types";
+import { EmptyState, ErrorPanel, PageHeader, ProviderDot, Time } from "@/components/ui";
 import { SettingsForm, SuppressionManager } from "@/components/forms";
+import {
+  AutomationPolicyPanel,
+  ProfileFactsForm,
+  RescoreButton,
+} from "@/components/settings-poc";
+import { CredentialsPanel, CvApprovalPanel } from "@/components/autopilot-settings";
 
 function Flag({ on }: { on: boolean }) {
   return <span className={`badge ${on ? "ok" : "neutral"}`}>{on ? "on" : "off"}</span>;
 }
 
 export default async function SettingsPage() {
-  const [settingsResult, providersResult, suppressionsResult] = await Promise.all([
+  const [
+    settingsResult,
+    providersResult,
+    suppressionsResult,
+    profilesResult,
+    policyResult,
+    secretsResult,
+    apiKeysResult,
+  ] = await Promise.all([
     tryApi<Settings>("/api/settings"),
     tryApi<ProviderStatus[]>("/api/providers"),
     tryApi<Suppression[]>("/api/suppressions"),
+    tryApi<CandidateProfile[]>("/api/candidate-profiles"),
+    tryApi<AutomationPolicy>("/api/automation-policy"),
+    tryApi<SecretMetadata[]>("/api/secrets"),
+    tryApi<ApiKeyMetadata[]>("/api/api-keys"),
   ]);
 
   const settings = settingsResult.data;
   const providers = providersResult.data ?? [];
+  const profiles = profilesResult.data ?? [];
+  const policy = policyResult.data;
 
   return (
     <>
@@ -97,10 +126,102 @@ export default async function SettingsPage() {
           </div>
         ) : null}
 
+        {profilesResult.error ? <ErrorPanel message={profilesResult.error} /> : null}
+
+        <section className="card">
+          <div className="card-head">
+            <h2>Candidate profile &amp; eligibility facts</h2>
+            <span className="mono faint">
+              {profiles.length} profile{profiles.length === 1 ? "" : "s"} · operator supplied
+            </span>
+          </div>
+          <div className="card-body">
+            {profiles.length === 0 ? (
+              <EmptyState title="No candidate profile">
+                Create a candidate profile through the API or seed data before scoring jobs.
+              </EmptyState>
+            ) : (
+              <div className="stack" style={{ gap: 18 }}>
+                {profiles.map((profile, index) => (
+                  <details key={profile.id} open={index === 0}>
+                    <summary
+                      style={{
+                        cursor: "pointer",
+                        fontWeight: 550,
+                        marginBottom: 12,
+                      }}
+                    >
+                      {profile.name}
+                      <span className="faint mono" style={{ marginLeft: 8, fontSize: 11 }}>
+                        {profile.current_title ?? "no title"} · mode {profile.application_mode} ·{" "}
+                        {profile.cvs.length} CV{profile.cvs.length === 1 ? "" : "s"}
+                      </span>
+                    </summary>
+                    <div className="stack" style={{ gap: 12 }}>
+                      <ProfileFactsForm profile={profile} />
+                      <div>
+                        <h3 style={{ marginBottom: 8 }}>CV variants &amp; autopilot approval</h3>
+                        <CvApprovalPanel profile={profile} />
+                      </div>
+                      <RescoreButton profileId={profile.id} />
+                    </div>
+                  </details>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="card-head">
+            <h2>Secrets &amp; scoped API keys</h2>
+            <span className="mono faint">write-only secrets · scoped keys</span>
+          </div>
+          <div className="card-body">
+            {secretsResult.error || apiKeysResult.error ? (
+              <div className="alert" style={{ marginBottom: 12 }}>
+                {secretsResult.error ?? apiKeysResult.error}
+              </div>
+            ) : null}
+            <CredentialsPanel
+              secrets={secretsResult.data ?? []}
+              apiKeys={apiKeysResult.data ?? []}
+            />
+          </div>
+        </section>
+
+        {policyResult.error ? <ErrorPanel message={policyResult.error} /> : null}
+        <section className="card">
+          <div className="card-head">
+            <h2>Automation policy &amp; kill switch</h2>
+            <span className="mono faint">
+              {policy ? (
+                <>
+                  updated <Time value={policy.updated_at} />
+                </>
+              ) : (
+                "policy unavailable"
+              )}
+            </span>
+          </div>
+          <div className="card-body">
+            {policy ? (
+              <AutomationPolicyPanel policy={policy} />
+            ) : (
+              <ErrorPanel message={policyResult.error ?? "Policy not loaded"} />
+            )}
+          </div>
+        </section>
+
         <section className="card">
           <div className="card-head">
             <h2>Providers</h2>
-            <span className="mono faint">{providers.length}</span>
+            <span className="row" style={{ gap: 10 }}>
+              <span className="mono faint">{providers.length}</span>
+              <Link href="/providers" className="button ghost small">
+                Health, circuits &amp; spend →
+              </Link>
+            </span>
           </div>
           {providersResult.error ? (
             <div className="card-body">

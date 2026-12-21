@@ -22,6 +22,13 @@ from app.config import get_settings
 from app.models import Campaign, CampaignCompany, Company, JobOpening, JobSource
 from app.providers.base import JobRecord
 from app.services.dedupe import find_or_create_company
+from app.services.job_lifecycle import (
+    detect_and_link_repost,
+    mark_job_verified,
+    record_lifecycle_event,
+    record_record_evidence,
+    refresh_job_hashes,
+)
 from app.services.normalize import (
     find_uae_city,
     is_non_company_host,
@@ -373,6 +380,13 @@ def _attach_to_campaign(db: Session, campaign: Campaign | None, company: Company
         )
 
 
+def _with_company_domain(record: JobRecord, domain: str) -> JobRecord:
+    """Copy a JobRecord with a company domain filled from a known company row."""
+    data = dict(record.__dict__)
+    data["company_domain"] = domain
+    return JobRecord(**data)
+
+
 @dataclass
 class JobIngestResult:
     job: JobOpening
@@ -381,6 +395,7 @@ class JobIngestResult:
     created_source: bool
     merged: bool
     company_created: bool
+    duplicate_prevented: bool = False
 
 
 def ingest_job_record(
@@ -388,8 +403,11 @@ def ingest_job_record(
     record: JobRecord,
     *,
     campaign: Campaign | None = None,
+    company: Company | None = None,
     now: datetime | None = None,
     dedupe_window_days: int | None = None,
+    actor: str = "system",
+    extractor: str | None = None,
 ) -> JobIngestResult | None:
     """Persist a source record, deduping into a canonical job when justified.
 
@@ -407,6 +425,10 @@ def ingest_job_record(
     company_name = _clean_str(record.company_name, 255)
     if not title or not url:
         return None
+    if company is not None:
+        company_name = company_name or _clean_str(company.name, 255)
+        if not record.company_domain and company.domain and ".invalid" not in company.domain:
+            record = _with_company_domain(record, company.domain)
     fields = job_fields_from_record(record)
     provider = fields["provider"]
     external_id = fields.get("external_id")
@@ -418,10 +440,34 @@ def ingest_job_record(
             company = db.get(Company, job.company_id)
             if company is not None:
                 _attach_to_campaign(db, campaign, company)
+                fields["fingerprint_company"] = company.name
             _record_source_fields(existing_source, fields=fields, record=record, now=now)
+            existing_source.status = "active"
+            existing_source.missing_polls = 0
+            existing_source.last_successful_poll_at = now
+            existing_source.http_status = 200
             _merge_missing_fields(job, fields, record)
-            job.last_seen_at = now
-            job.is_active = True
+            changes = refresh_job_hashes(job, now=now)
+            reopened = mark_job_verified(
+                db,
+                job,
+                existing_source,
+                now=now,
+                actor=actor,
+                content_changed=bool(changes.get("content_changed")),
+            )
+            record_record_evidence(
+                db,
+                job,
+                existing_source,
+                fields=fields,
+                apply_url=_clean_str(record.apply_url, 1024),
+                extractor=extractor or f"{provider}:{fields.get('board') or 'feed'}",
+                observed_at=now,
+                confidence=0.7,
+            )
+            if reopened:
+                detect_and_link_repost(db, job, now=now)
             db.flush()
             return JobIngestResult(
                 job=job,
@@ -432,21 +478,23 @@ def ingest_job_record(
                 company_created=False,
             )
 
-    if not company_name:
+    if not company_name and company is None:
         return None
     domain = derive_company_domain(record.company_domain, record.company_url)
-    if not normalize_company_name(company_name) and not domain:
-        # Placeholder strings like "—" or "N/A" are not a company identity.
-        return None
-    company, company_created = find_or_create_company(
-        db,
-        name=company_name,
-        domain=domain,
-        website_url=record.company_url if domain else None,
-        source_url=url,
-        source_type=f"job:{provider}",
-        confidence=0.5,
-    )
+    company_created = False
+    if company is None:
+        if not normalize_company_name(company_name) and not domain:
+            # Placeholder strings like "—" or "N/A" are not a company identity.
+            return None
+        company, company_created = find_or_create_company(
+            db,
+            name=company_name,
+            domain=domain,
+            website_url=record.company_url if domain else None,
+            source_url=url,
+            source_type=f"job:{provider}",
+            confidence=0.5,
+        )
     _attach_to_campaign(db, campaign, company)
 
     job = _find_existing_canonical(db, company, fields, now=now, window_days=window)
@@ -498,9 +546,57 @@ def ingest_job_record(
         first_seen_at=now,
         last_seen_at=now,
         is_active=True,
+        status="active",
+        last_successful_poll_at=now,
+        http_status=200,
     )
     _record_source_fields(source, fields=fields, record=record, now=now)
     db.add(source)
+    db.flush()
+    refresh_job_hashes(job, now=now)
+    if created_job:
+        record_lifecycle_event(
+            db,
+            job,
+            "seen",
+            source=source,
+            detail={
+                "title": job.title,
+                "fingerprint": job.fingerprint,
+                "content_hash": job.content_hash,
+                "provider": provider,
+                "board": fields.get("board"),
+            },
+            actor=actor,
+            observed_at=now,
+        )
+        detect_and_link_repost(db, job, now=now)
+    else:
+        # Cross-provider canonical merge: the incoming record was prevented
+        # from creating a duplicate canonical job.
+        record_lifecycle_event(
+            db,
+            job,
+            "verified",
+            source=source,
+            detail={
+                "fingerprint": job.fingerprint,
+                "merged_duplicate": True,
+                "content_hash": job.content_hash,
+            },
+            actor=actor,
+            observed_at=now,
+        )
+    record_record_evidence(
+        db,
+        job,
+        source,
+        fields=fields,
+        apply_url=_clean_str(record.apply_url, 1024),
+        extractor=extractor or f"{provider}:{fields.get('board') or 'feed'}",
+        observed_at=now,
+        confidence=0.7,
+    )
     db.flush()
     return JobIngestResult(
         job=job,
@@ -509,6 +605,7 @@ def ingest_job_record(
         created_source=True,
         merged=merged,
         company_created=company_created,
+        duplicate_prevented=merged,
     )
 
 
@@ -540,6 +637,7 @@ def expire_stale_jobs(
             source_last is not None and source_last < cutoff
         ):
             source.is_active = False
+            source.status = "expired"
             expired_sources += 1
             touched_job_ids.add(source.job_id)
 
@@ -553,6 +651,20 @@ def expire_stale_jobs(
         if not stale:
             continue
         job.is_active = False
+        job.status = "expired"
+        job.closed_at = now
+        if expiry and expiry < now:
+            job.close_reason = f"posting expired on {expiry.date().isoformat()}"
+        else:
+            job.close_reason = f"not seen for more than {max(0, freshness)} days"
+        record_lifecycle_event(
+            db,
+            job,
+            "expired",
+            detail={"reason": job.close_reason, "freshness_days": freshness},
+            actor="system",
+            observed_at=now,
+        )
         if job.expires_at is None and expiry is None and last_seen and last_seen < cutoff:
             # Leave expires_at unknown; deactivation is a freshness decision.
             pass
@@ -560,6 +672,7 @@ def expire_stale_jobs(
         for source in job.sources:
             if source.is_active:
                 source.is_active = False
+                source.status = "expired"
                 expired_sources += 1
 
     if expired_jobs or expired_sources:

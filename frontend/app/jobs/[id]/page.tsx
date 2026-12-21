@@ -19,6 +19,13 @@ import {
 import { JobActions, StartApplicationButton } from "@/components/actions";
 import { TailoredCvPanel } from "@/components/tailored-cv";
 import { ExternalIcon } from "@/components/icons";
+import {
+  ApprovalStatusBadge,
+  ComponentBreakdown,
+  EligibilityBadge,
+  EligibilityRules,
+  ExplanationPanel,
+} from "@/components/qualification";
 
 export default async function JobDetailPage({
   params,
@@ -94,11 +101,39 @@ export default async function JobDetailPage({
           {job.seniority ? <span className="chip">{job.seniority}</span> : null}
           {job.experience_range ? <span className="chip">{job.experience_range}</span> : null}
           <span className={`badge ${job.is_active ? "ok" : "neutral"}`}>
-            {job.is_active ? "active" : "inactive"}
+            {job.is_active ? "active" : job.status ?? "inactive"}
           </span>
+          {job.status && job.status !== "open" ? (
+            <span className="badge neutral">status: {job.status}</span>
+          ) : null}
+          {job.description_insufficient ? (
+            <span className="badge warn">thin description</span>
+          ) : null}
+          {job.repost_of ? (
+            <span className="badge info">
+              repost of{" "}
+              <Link href={`/jobs/${job.repost_of.id}`} className="link">
+                {job.repost_of.title}
+              </Link>
+            </span>
+          ) : null}
           {job.department ? <span className="chip">{titleCase(job.department)}</span> : null}
           {existingApplication ? <ApplicationStatusBadge status={String(existingApplication.status)} /> : null}
+          {existingApplication?.approval_status ? (
+            <ApprovalStatusBadge status={existingApplication.approval_status} />
+          ) : null}
         </div>
+        {job.close_reason ? (
+          <div className="alert">
+            <strong>Closed/expired:</strong> {job.close_reason}
+            {job.closed_at ? (
+              <>
+                {" "}
+                · <Time value={job.closed_at} />
+              </>
+            ) : null}
+          </div>
+        ) : null}
 
         <div className="cols">
           <div className="stack">
@@ -127,6 +162,29 @@ export default async function JobDetailPage({
               </div>
             </section>
 
+            {job.qualification ? (
+              <section className="card">
+                <div className="card-head">
+                  <h2>Qualification explanation</h2>
+                  <span className="mono faint">top profile match</span>
+                </div>
+                <div className="card-body">
+                  <ExplanationPanel
+                    score={job.qualification.score}
+                    threshold={job.qualification.threshold}
+                    passedThreshold={job.qualification.passed_threshold}
+                    scoringVersion={job.qualification.scoring_version}
+                    eligibilityStatus={job.qualification.eligibility_status}
+                    rules={job.qualification.eligibility_reasons}
+                    explanation={job.qualification.explanation}
+                    skipReason={job.qualification.skip_reason}
+                    hardBlockers={job.qualification.hard_blockers}
+                    recommendedCv={job.qualification.recommended_cv}
+                  />
+                </div>
+              </section>
+            ) : null}
+
             <section className="card">
               <div className="card-head">
                 <h2>Source records</h2>
@@ -147,8 +205,10 @@ export default async function JobDetailPage({
                         <th>Board</th>
                         <th>URL</th>
                         <th>Apply</th>
+                        <th>Status</th>
                         <th>Posted</th>
                         <th>Last seen</th>
+                        <th>Last poll</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -170,8 +230,152 @@ export default async function JobDetailPage({
                               <span className="faint">—</span>
                             )}
                           </td>
+                          <td>
+                            <span
+                              className={`badge ${
+                                source.status === "active" && source.is_active
+                                  ? "ok"
+                                  : source.status === "gone"
+                                    ? "bad"
+                                    : source.status === "missing"
+                                      ? "warn"
+                                      : "neutral"
+                              }`}
+                            >
+                              {source.status ?? (source.is_active ? "active" : "inactive")}
+                            </span>
+                            {source.http_status ? (
+                              <div className="cell-sub mono">HTTP {source.http_status}</div>
+                            ) : null}
+                            {(source.missing_polls ?? 0) > 0 ? (
+                              <div className="cell-sub">missed {source.missing_polls} poll(s)</div>
+                            ) : null}
+                          </td>
                           <td className="dim nowrap">{relativeTime(source.posted_at)}</td>
                           <td className="dim nowrap">{relativeTime(source.last_seen_at)}</td>
+                          <td className="dim nowrap">
+                            {source.last_successful_poll_at ? (
+                              <Time value={source.last_successful_poll_at} />
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            <section className="card">
+              <div className="card-head">
+                <h2>Field provenance</h2>
+                <span className="mono faint">append-only · {job.provenance.length} row{job.provenance.length === 1 ? "" : "s"}</span>
+              </div>
+              {job.provenance.length === 0 ? (
+                <div className="card-body">
+                  <EmptyState title="No field evidence recorded yet">
+                    Provenance rows are written on ingest, poll and manual intake. Pre-platform
+                    rows stay empty rather than inventing historical evidence.
+                  </EmptyState>
+                </div>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Field</th>
+                        <th>Value summary</th>
+                        <th>Extractor</th>
+                        <th className="num">Conf.</th>
+                        <th>Observed</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {job.provenance.slice(0, 80).map((row) => (
+                        <tr key={row.id}>
+                          <td className="mono">{row.field}</td>
+                          <td className="dim" style={{ maxWidth: 360, overflowWrap: "anywhere" }}>
+                            {row.value_summary?.slice(0, 240) ?? "—"}
+                          </td>
+                          <td className="mono dim">
+                            {row.extractor}
+                            {row.source_url ? (
+                              <div className="cell-sub">
+                                <a className="link" href={row.source_url} target="_blank" rel="noreferrer">
+                                  {row.source_url.replace(/^https?:\/\//, "").slice(0, 48)}
+                                </a>
+                              </div>
+                            ) : null}
+                          </td>
+                          <td className="num dim">{row.confidence.toFixed(2)}</td>
+                          <td className="dim nowrap">
+                            <Time value={row.observed_at} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            <section className="card">
+              <div className="card-head">
+                <h2>Lifecycle</h2>
+                <span className="mono faint">append-only · {job.lifecycle.length} event{job.lifecycle.length === 1 ? "" : "s"}</span>
+              </div>
+              {job.lifecycle.length === 0 ? (
+                <div className="card-body">
+                  <EmptyState title="No lifecycle events yet">
+                    First verification after ingest or polling records a verified event.
+                  </EmptyState>
+                </div>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Event</th>
+                        <th>Actor</th>
+                        <th>Detail</th>
+                        <th>Observed</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {job.lifecycle.slice(0, 60).map((row) => (
+                        <tr key={row.id}>
+                          <td>
+                            <span
+                              className={`badge ${
+                                row.event === "seen" || row.event === "verified"
+                                  ? "ok"
+                                  : row.event === "closed" || row.event === "expired"
+                                    ? "bad"
+                                    : row.event === "reposted"
+                                      ? "info"
+                                      : "neutral"
+                              }`}
+                            >
+                              {row.event}
+                            </span>
+                          </td>
+                          <td className="mono dim">{row.actor}</td>
+                          <td className="dim" style={{ maxWidth: 420, overflowWrap: "anywhere" }}>
+                            {row.detail ? (
+                              <span className="mono" style={{ fontSize: 11 }}>
+                                {Object.entries(row.detail)
+                                  .map(([key, value]) => `${key}=${typeof value === "string" ? value : JSON.stringify(value)}`)
+                                  .join(" · ")}
+                              </span>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                          <td className="dim nowrap">
+                            <Time value={row.observed_at} />
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -311,7 +515,13 @@ export default async function JobDetailPage({
                             ) : (
                               <span className="badge neutral">below threshold</span>
                             )}
+                            {match.eligibility_status ? (
+                              <EligibilityBadge status={match.eligibility_status} />
+                            ) : null}
                             <span className="mono">{match.score.toFixed(1)}</span>
+                            {match.scoring_version ? (
+                              <span className="chip mono">{match.scoring_version}</span>
+                            ) : null}
                           </div>
                         </div>
                         <div style={{ marginTop: 10 }}>
@@ -344,12 +554,17 @@ export default async function JobDetailPage({
                             ))}
                           </ul>
                         ) : null}
-                        {match.breakdown?.components ? (
+                        {match.explanation?.components ? (
+                          <div style={{ marginTop: 12 }}>
+                            <h3 style={{ marginBottom: 8 }}>Weighted-v2 components</h3>
+                            <ComponentBreakdown components={match.explanation.components} />
+                          </div>
+                        ) : match.breakdown?.components ? (
                           <div className="stack" style={{ gap: 6, marginTop: 12 }}>
                             {Object.entries(match.breakdown.components).map(([name, part]) => (
                               <div className="meter-row" key={name} style={{ gridTemplateColumns: "90px minmax(0,1fr) 64px" }}>
                                 <span className="label">{name}</span>
-                                <span title={part.detail}>
+                                <span title={part.detail ?? undefined}>
                                   <span className="progress" style={{ display: "block" }}>
                                     <span
                                       style={{
@@ -364,6 +579,26 @@ export default async function JobDetailPage({
                                 </span>
                               </div>
                             ))}
+                          </div>
+                        ) : null}
+                        {match.explanation?.eligibility?.rules?.length ? (
+                          <div style={{ marginTop: 12 }}>
+                            <h3 style={{ marginBottom: 8 }}>Eligibility gate</h3>
+                            <EligibilityRules rules={match.explanation.eligibility.rules} />
+                          </div>
+                        ) : null}
+                        {match.skip_reason || (match.hard_blockers?.length ?? 0) > 0 ? (
+                          <div className="alert" style={{ marginTop: 12 }}>
+                            {match.hard_blockers?.length ? (
+                              <div>
+                                <strong>Hard blockers:</strong> {match.hard_blockers.join("; ")}
+                              </div>
+                            ) : null}
+                            {match.skip_reason ? (
+                              <div style={{ marginTop: match.hard_blockers?.length ? 6 : 0 }}>
+                                <strong>Skip reason:</strong> {match.skip_reason}
+                              </div>
+                            ) : null}
                           </div>
                         ) : null}
                         {match.reasons.length > 0 ? (
@@ -404,7 +639,15 @@ export default async function JobDetailPage({
                             </div>
                           </td>
                           <td>
-                            <ApplicationStatusBadge status={String(application.status)} />
+                            <div className="row" style={{ gap: 6 }}>
+                              <ApplicationStatusBadge status={String(application.status)} />
+                              {application.approval_status ? (
+                                <ApprovalStatusBadge status={application.approval_status} />
+                              ) : null}
+                              {application.decision_locked ? (
+                                <span className="badge neutral">locked</span>
+                              ) : null}
+                            </div>
                           </td>
                         </tr>
                       ))}

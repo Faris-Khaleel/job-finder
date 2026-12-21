@@ -13,7 +13,7 @@ import {
   Score,
   Time,
 } from "@/components/ui";
-import { CompanyReview, RunButton } from "@/components/actions";
+import { CompanyAutomationToggle, CompanyReview, RunButton } from "@/components/actions";
 import { ExternalIcon } from "@/components/icons";
 
 export default async function CompanyDetailPage({
@@ -72,6 +72,12 @@ export default async function CompanyDetailPage({
           <span className="chip mono">confidence {company.confidence.toFixed(2)}</span>
           <ReviewBadge status={company.review_status} />
         </div>
+        <CompanyAutomationToggle
+          companyId={company.id}
+          allowed={Boolean(company.automation_allowed)}
+          blockReason={company.automation_block_reason ?? null}
+          allowedBy={company.automation_allowed_by ?? null}
+        />
 
         <div className="cols">
           <div className="stack">

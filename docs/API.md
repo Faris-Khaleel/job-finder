@@ -563,6 +563,275 @@ contact method.
 
 `Content-Disposition: attachment; filename="approved-leads.json"` (or `.csv`).
 
+## Job platform POC endpoints
+
+All routes below are protected like the rest of `/api` and writes include
+`actor_id` where accepted; human decisions and policy changes append to
+`audit_events`. There is no submission, send or import-from-secret route.
+
+### `POST /api/jobs/intake`
+
+Manual public job URL intake (`{"url": "...", "company_name": "..."}`).
+Validates the public URL on every hop, respects robots.txt, detects ATS
+platforms (including Workday/Oracle as detection-only), parses schema.org
+`JobPosting` JSON-LD first and generic HTML second, ingests through the shared
+canonical dedupe path, writes provenance/lifecycle events and creates a
+`manual_intake` discovery run. Returns `201` for a new job, `200` for an
+existing job, `422` for unsafe/gone/unattributable URLs. Failures that created a
+run include `X-Run-Id`; the response carries `job_id`, `run_id`, `title`,
+`company_name`, `created_job`, `duplicate_prevented`, `detected_ats`,
+`detected_board`, `extractor`, `description_insufficient` and `run_status`.
+
+### `GET /api/jobs/{id}`
+
+Extended `JobDetailOut`: `status`, `fingerprint`, `content_hash`,
+`description_hash`, `description_fetched_at`, `description_insufficient`,
+`last_verified_at`, `closed_at`, `close_reason`, `repost_of_id`, plus:
+
+- `qualification`: top profile match score, threshold, `passed_threshold`,
+  `scoring_version`, `eligibility_status`, `eligibility_reasons` (each with
+  `rule`, `status`, `profile_fact`, `evidence`), structured `explanation`,
+  `skip_reason`, `hard_blockers`, recommended CV, timestamps.
+- `provenance`: append-only per-field rows (`field`, `value_summary`,
+  `source_url`, `extractor`, `confidence`, `observed_at`).
+- `lifecycle`: append-only events (`seen`, `verified`, `closed`, `reopened`,
+  `reposted`, `expired`, `manual_intake`).
+- `repost_of`: prior closed/expired posting with the same fingerprint, if any.
+- `sources[]`: source `status`, `http_status`, `missing_polls`,
+  `last_successful_poll_at`.
+- `matches[]`: `eligibility_status`, `eligibility_reasons`, `explanation`,
+  `skip_reason`, `hard_blockers`, `qualified_at`.
+
+`JobOut` list rows expose the lifecycle fields and `JobMatchOut` exposes the
+v2 explanation/eligibility fields. `POST /api/jobs/{id}/score` still does not
+create approval-queue rows.
+
+### `POST /api/candidate-profiles/{id}/rescore`
+
+Re-scores active (or selected `job_ids`, bounded by `limit`) jobs with the
+current `weighted-v2` model and queues qualifying matches for approval. Returns
+`scored`, `passed`, `disqualified`, `avg_score`, `queued_approvals` and
+`scoring_version`. Writes a `candidate_profile.rescored` audit event.
+`PATCH /api/candidate-profiles/{id}` accepts the POC profile facts
+(`application_mode` default `approval`, `work_authorization_countries`,
+`work_authorization_status`, `requires_sponsorship`, `notice_period_days`,
+`languages`, `relocation_allowed`, `role_families`, `seniority_target`,
+`target_countries`, `target_locations`, `work_modes`, `min_match_score`,
+`autopilot_min_score` ≥ 85, `max_applications_per_day`).
+
+### `GET /api/approvals`
+
+Filtered, deterministically sorted approval queue. Query parameters: `q`,
+`state` (comma-separated approval states), `eligibility` (comma-separated
+`eligible|needs_review|ineligible`), `min_score`, `max_score`, `source`,
+`location`, `company`, `profile_id`, `date_from`, `date_to` (ISO date/datetime),
+`sort` (`score|qualified_at|created_at|updated_at|company|title`; default
+`score`), `order`, `limit`, `offset`. Response: `items`, `total`, `counts` per
+approval state, `limit`, `offset`, `sort`, `order`. Invalid filters return 422.
+Each row includes the application/approval fields (`approval_status`,
+`decision_reason`, `blocked_reason`, `manual_handoff_reason`, `approved_by`,
+`decision_locked`, …), `profile_name`, `latest_event`, `job_status`,
+`source`, `eligibility_reasons`, `recommended_cv` and the full `match`
+explanation.
+
+### Applications approval workflow
+
+`POST /api/applications` accepts optional `approval_status` (default
+`qualified`), `actor_id` and `mode`. `PATCH /api/applications/{id}` accepts
+`decision` (`approved|rejected|needs_info`) or `approval_status`, plus
+`decision_reason`, `actor_id` and the legacy fields. Rules:
+
+- Queue transitions: `qualified → awaiting_approval|rejected|needs_info`;
+  `awaiting_approval → approved|rejected|needs_info|qualified`;
+  `needs_info → awaiting_approval|approved|rejected`.
+- `approved` and `rejected` are locked terminal approval states; further
+  decisions return `409`. Automated re-scoring never overwrites locked rows.
+- Approving requires an open active job, a stored qualification match that
+  passed threshold, `eligibility_status != ineligible`, and no hard
+  disqualifiers. A blocked approval returns `409` and persists
+  `blocked_reason` without changing state.
+- Approval sets `manual_handoff_reason`, `submission_fingerprint`, legacy
+  `status = ready_to_apply`, locks the decision, appends application events and
+  writes `application.approval.<decision>` to `audit_events`. It never submits
+  or contacts an employer.
+- Invalid transitions return `422`; locked decisions return `409`.
+  `GET /api/applications/{id}` includes the full event history.
+
+### Schedules and watchlist
+
+- `GET /api/schedules` ensures the three default Asia/Dubai schedules exist and
+  returns them with `next_run_at`, `last_run_at`, `active_run`, recurrence and
+  config. `POST /api/schedules` creates a schedule (`name`, `kind`
+  `discovery|watchlist|expiry`, `recurrence`, fixed `timezone=Asia/Dubai`,
+  optional `config`); duplicate name or invalid recurrence/timezone returns 422.
+- `PATCH /api/schedules/{id}` edits `recurrence`, `config`, `timezone`
+  (Asia/Dubai only) and pauses/resumes via `enabled`.
+- `POST /api/schedules/{id}/run-now` creates a manual run (`202 RunOut`) and
+  returns `409` if the schedule already has a pending/running run or `422` if
+  automation is stopped by the emergency stop.
+- `GET /api/schedules/{id}/runs?limit=50` lists runs for the schedule.
+- Recurrences are `{"kind": "interval", "minutes": 5..1440, "anchor": "HH:MM"}`
+  or `{"kind": "daily", "time": "HH:MM"}`. Scheduled runs are unique on
+  `(schedule_id, scheduled_for)`; an active run blocks overlap; missed slots are
+  skipped without catch-up storms.
+- `GET/POST /api/watchlist`, `PATCH/DELETE /api/watchlist/{id}` manage priority
+  companies (`priority` `urgent|high|normal|low`, `check_interval_minutes`
+  5–1440, `enabled`); duplicate company returns `409`.
+
+### Automation policy, kill switch, health, analytics and logs
+
+- `GET/PATCH /api/automation-policy`: `autopilot_enabled`, `emergency_stop`,
+  `max_applications_per_day` 1–50, `min_autopilot_score` ≥ 85,
+  `require_employer_permission`, `email_send_enabled`, `scheduler_timezone`
+  (Asia/Dubai only). Invalid values return 422; changes are audited.
+- `POST /api/automation/emergency-stop` and `/resume` toggle the global stop
+  (`{"reason": "...", "actor_id": "..."}`), audit the change, and halt
+  automated pipeline stages plus schedule run creation while active.
+- `GET /api/providers/health`: provider statuses merged with `provider_state`
+  (consecutive failures, last error, circuit open/cooldown), configured and
+  supported JobSpy sites, robots-gated flag, last blocked boards from recent
+  scheduled discovery, supported ATS adapters, manual-intake-only ATS
+  (`workday`, `oracle`), labels and 24h spend.
+- `GET /api/analytics/poc-summary`: jobs/description coverage, qualification
+  counts (qualified = passed threshold AND eligible), score versions, skip
+  reasons, needs-review rules, approval states/decisions, discovery runs and
+  duplicates prevented, timing samples and provider states/spend.
+- `GET /api/audit-events?entity_type=&entity_id=&action=&limit=`: append-only
+  audit trail (payloads redacted for secrets/tokens).
+- `GET /api/execution-logs?run_id=&stage=&status=&limit=`: discovery tasks
+  joined with run metadata (`run_kind`, `triggered_by`, `schedule_id`, result,
+  attempts, error).
+- `GET /api/runs` accepts `status`, `run_kind` and `schedule_id` filters; run
+  payloads include `schedule_id`, `scheduled_for` and `run_kind`.
+
+## Autopilot, application engine, email, outreach and interviews
+
+New endpoints below are protected like the rest of `/api`. Writes that can
+cause outbound effects require scopes (`applications:approve`,
+`applications:submit`, `email:send`, `settings:write`, `secrets:manage`,
+`api_keys:manage`); the bootstrap `ADMIN_API_KEY` has full access and local
+development mode (empty key) is unrestricted. Every gate snapshot, decision,
+attempt and send is audited.
+
+### Answer bank and CV variants
+
+- `GET /api/answer-bank?profile_id=&include_inactive=` — metadata and
+  non-sensitive values; sensitive values are always masked (`answer_text: null`).
+- `POST /api/answer-bank` — create/update by `(profile_id, key)` with
+  `answer_text` or `structured_value`, `is_sensitive`, `approve`. Sensitive
+  values are encrypted AES-256-GCM; changing a value increments `version` and
+  resets approval (re-saving the same sensitive value keeps approval).
+- `PATCH /api/answer-bank/{id}`, `POST /api/answer-bank/{id}/approve`,
+  `DELETE /api/answer-bank/{id}` (soft deactivate). Unknown/inferred answers
+  are never created automatically.
+- `POST /api/candidate-cvs/{id}/approve` — `{approved, role_family,
+  variant_key, actor_id}` sets/revokes `approved_for_autopilot`, content hash
+  and audit. `GET /api/candidate-cvs/{id}/preview` returns the stored Markdown.
+
+### Packages and submission
+
+- `GET /api/applications/{id}/package?package_id=` — latest or specified
+  package (version, fact check, content hash/freshness, CV approval status,
+  editable text, answers with sensitive values masked, questions).
+- `POST /api/applications/{id}/package` — generate a deterministic, fact-gated
+  package (`cover_letter_md`, `introduction`, `recruiter_message`,
+  `answers` snapshot, mandatory questions from standard fields + posting
+  wording). Missing/unapproved answers stay `needs_answer`/`needs_approval`.
+- `PATCH /api/applications/{id}/package` — edit texts → new version with new
+  hash; previous draft/approved versions become `superseded` and
+  `approved_package_id` is cleared until re-approved.
+- `POST /api/applications/{id}/approve` (or
+  `/package/{package_id}/approve`) — binds approval to the exact content hash,
+  requires fact check pass, rejects stale/rejected applications, locks the
+  application approval and writes `prepared for manual handoff`.
+- `POST /api/applications/{id}/package/reject`,
+  `POST /api/applications/{id}/reject`, `POST /api/applications/{id}/request-info`.
+- `GET /api/applications/{id}/submission` — submission status/channel/ref,
+  latest package, attempts and append-only evidence artifacts.
+- `POST /api/applications/{id}/submit` — `{channel?: "manual"|"email"|
+  "web_form", mode?: "approval"|"autopilot", actor_id?}`. Gate evaluation is
+  audited before any attempt. Approval mode requires an approved application
+  and hash-bound approved package; autopilot requires the full truth table
+  (policy flag, emergency stop off, profile autopilot, score ≥ max(85,
+  profile/policy floor), `weighted-v2`, eligible, open/fresh job, not applied
+  repost/fingerprint, CV approved for autopilot, fact check passed, all
+  required/sensitive answers approved and current, no active/uncertain
+  submission, employer automation permission, channel supported, caps and
+  domain pacing, provider circuit closed). Email also requires
+  `email_send_enabled`; web form requires `submission_playwright_enabled`.
+  Returns `state` (`succeeded|blocked|failed|uncertain|manual_handoff|
+  already_submitted`), failed gates/blockers, attempt, confirmation ref and
+  errors. A blocked preflight creates no attempt.
+- `POST /api/applications/{id}/manual-handoff/confirm` — operator attestation
+  (`confirmation_ref`, `note`, `evidence_content`) marks submitted with
+  append-only `manual_attestation` evidence.
+- `POST /api/applications/{id}/reconcile` — `{decision:
+  "submitted"|"retry"|"keep", confirmation_ref?, note?}` resolves
+  `submission_uncertain`. `retry` only with operator confirmation nothing was
+  received; ambiguous attempts are never retried automatically.
+- `POST /api/applications/{id}/withdraw` — closes the legacy application and
+  records an event/audit.
+- Channels: `email` only uses an application address explicitly stated in the
+  posting (never guessed) and sends from a connected SMTP/Gmail/Microsoft
+  account with the CV attached; `web_form` uses the safe Playwright runner
+  (only public URLs, employer domain or supported ATS hosts: greenhouse.io,
+  lever.co, ashbyhq.com, workable.com, smartrecruiters.com, teamtailor.com,
+  recruitee.com, bamboohr.com, pinpointhq.com; Workday/Oracle, LinkedIn,
+  Indeed, Glassdoor and Bayt are manual-handoff only; CAPTCHA/login walls and
+  unknown required fields stop before submit; screenshots + confirmation text
+  are stored as evidence). Ambiguous post-click outcomes become
+  `submission_uncertain`.
+- `POST /api/applications/{id}/outreach-drafts` — up to 2 approved
+  hiring-manager/internal-recruiter contacts with exportable emails and a
+  30-day company cap create planned drafts (agency recruiters skipped).
+- `GET /api/applications/{id}/outreach`,
+  `POST /api/outreach/{contact_id}/approve`,
+  `POST /api/outreach/{contact_id}/send` — every outreach draft requires
+  explicit human approval before sending; policy `email_send_enabled`,
+  suppression and exportable-email checks are enforced at send time.
+
+### Email monitoring, replies and interviews
+
+- `GET /api/email/accounts`; `POST /api/email/accounts/connect` — for
+  `imap|smtp` accepts `config` (host, ports, username, password, etc.) stored
+  encrypted and creates the account; for `gmail|microsoft` returns an OAuth
+  authorization URL (requires configured client credentials).
+  `GET /api/email/oauth/callback?code=&state=` exchanges the code and stores
+  tokens encrypted (state is encrypted/signed). `POST /api/email/accounts/{id}/sync`
+  fetches and classifies messages; `DELETE /api/email/accounts/{id}` removes
+  the account and its secret.
+- `GET /api/emails?classification=&needs_reply=&link_status=&account_id=`
+  returns threads with messages, classifications and reply drafts;
+  `GET /api/emails/{thread_id}` returns one thread.
+- `POST /api/emails/{thread_id}/classify` — human override, locked against
+  later automated suggestions. `POST /api/emails/{thread_id}/link` — confirm an
+  application link. `POST /api/emails/{thread_id}/draft-reply` — deterministic
+  fact-gated reply draft (offers are refused; unsupported numbers/skills/contact
+  details fail the gate). `POST /api/email-drafts/{id}/approve` (required
+  before send), `/send` (requires policy `email_send_enabled` and enabled
+  account), `/discard`.
+- `GET /api/interviews?month=YYYY-MM&status=&application_id=`,
+  `POST /api/interviews`, `PATCH /api/interviews/{id}`,
+  `GET /api/interviews/{id}.ics` (RFC 5545 ICS). Email interview invitations
+  create `suggested` unconfirmed rows; human confirm sets `scheduled`.
+- `GET /api/daily-summaries?limit=`, `POST /api/daily-summaries/generate?summary_date=`.
+
+### Secrets, scoped API keys, company permission and analytics
+
+- `GET/POST /api/secrets`, `DELETE /api/secrets/{id}` — metadata only; values
+  are write-only and encrypted AES-256-GCM (key from `SECRET_KEY` or local
+  `.artifacts/secrets.key`, mode 0600). Requires `secrets:manage`.
+- `GET/POST /api/api-keys`, `DELETE /api/api-keys/{id}` (revoke) — plaintext
+  returned once; store SHA-256 hash, prefix, scopes, optional expiry. Requires
+  `api_keys:manage`.
+- `POST /api/companies/{id}/automation-permission` and `PATCH /api/companies/{id}`
+  (`automation_allowed`, `automation_block_reason`) — explicit human opt-in for
+  automated submission/outreach; audited; missing permission blocks gated
+  channels.
+- `GET /api/analytics/poc-summary` now also returns `automation` counts
+  (package states, attempt states, submission states, interviews, outreach,
+  email threads/messages, daily summaries).
+
 ## MCP server
 
 Run `python -m app.mcp_server`. 24 tools: 10 original company/people/run tools

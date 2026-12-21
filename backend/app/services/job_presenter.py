@@ -10,16 +10,20 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.enums import CLASSIFICATION_RANK, ContactClassification
 from app.models import (
     ApplicationContact,
     ApplicationEvent,
+    AuditEvent,
     CandidateCV,
     CandidateProfile,
     Company,
+    CompanyWatchlist,
+    DiscoveryRun,
+    DiscoveryTask,
     JobApplication,
     JobContact,
     JobCV,
@@ -27,6 +31,7 @@ from app.models import (
     JobOpening,
     JobSource,
     Person,
+    Schedule,
 )
 from app.services.job_contacts import eligible_email_methods, is_exportable_contact
 from app.services.suppression import email_suppressed
@@ -106,6 +111,16 @@ def profile_payload(profile: CandidateProfile, cvs: list[CandidateCV] | None = N
         "excluded_keywords": profile.excluded_keywords,
         "excluded_companies": profile.excluded_companies,
         "min_match_score": profile.min_match_score,
+        "application_mode": profile.application_mode,
+        "work_authorization_countries": profile.work_authorization_countries,
+        "work_authorization_status": profile.work_authorization_status,
+        "notice_period_days": profile.notice_period_days,
+        "languages": profile.languages,
+        "relocation_allowed": profile.relocation_allowed,
+        "autopilot_min_score": profile.autopilot_min_score,
+        "max_applications_per_day": profile.max_applications_per_day,
+        "seniority_target": profile.seniority_target,
+        "role_families": profile.role_families,
         "is_active": profile.is_active,
         "notes": profile.notes,
         "cvs": [cv_payload(cv) for cv in (cvs or [])],
@@ -148,6 +163,16 @@ def job_base_payload(
         "posted_at": iso(job.posted_at),
         "expires_at": iso(job.expires_at),
         "is_active": job.is_active,
+        "status": job.status,
+        "fingerprint": job.fingerprint,
+        "content_hash": job.content_hash,
+        "description_hash": job.description_hash,
+        "description_fetched_at": iso(job.description_fetched_at),
+        "description_insufficient": bool(job.description_insufficient),
+        "last_verified_at": iso(job.last_verified_at),
+        "closed_at": iso(job.closed_at),
+        "close_reason": job.close_reason,
+        "repost_of_id": str(job.repost_of_id) if job.repost_of_id else None,
         "relevance_score": job.relevance_score,
         "relevance_breakdown": job.relevance_breakdown,
         "first_seen_at": iso(job.created_at),
@@ -174,9 +199,15 @@ def job_match_payload(match: JobMatch, profile_name: str | None = None) -> dict[
         "breakdown": breakdown,
         "scoring_version": match.scoring_version,
         "llm_used": match.llm_used,
-        "passed_threshold": bool(breakdown.get("passed_threshold")),
-        "threshold": breakdown.get("threshold"),
+        "passed_threshold": bool(match.passed_threshold or breakdown.get("passed_threshold")),
+        "threshold": match.threshold if match.threshold is not None else breakdown.get("threshold"),
         "disqualified": bool(match.disqualifiers),
+        "eligibility_status": match.eligibility_status,
+        "eligibility_reasons": match.eligibility_reasons or [],
+        "explanation": match.explanation or {},
+        "skip_reason": match.skip_reason,
+        "hard_blockers": (match.explanation or {}).get("hard_blockers") or [],
+        "qualified_at": iso(match.qualified_at),
         "recommended_cv_id": str(match.recommended_cv_id) if match.recommended_cv_id else None,
         "recommended_cv": cv_payload(cv) if cv is not None else None,
         "scored_at": iso(match.scored_at),
@@ -285,6 +316,10 @@ def job_detail_payload(db: Session, job: JobOpening) -> dict[str, Any]:
             "posted_at": iso(source.posted_at),
             "expires_at": iso(source.expires_at),
             "is_active": source.is_active,
+            "status": source.status,
+            "http_status": source.http_status,
+            "missing_polls": source.missing_polls,
+            "last_successful_poll_at": iso(source.last_successful_poll_at),
             "first_seen_at": iso(source.first_seen_at),
             "last_seen_at": iso(source.last_seen_at),
         }
@@ -297,6 +332,63 @@ def job_detail_payload(db: Session, job: JobOpening) -> dict[str, Any]:
         .order_by(JobMatch.score.desc())
     ).all()
     data["matches"] = [job_match_payload(match, name) for match, name in match_rows]
+    qualification = None
+    if match_rows:
+        top_match = match_rows[0][0]
+        qualification = {
+            "match_id": str(top_match.id),
+            "profile_id": str(top_match.profile_id),
+            "score": top_match.score,
+            "threshold": top_match.threshold,
+            "passed_threshold": bool(top_match.passed_threshold),
+            "scoring_version": top_match.scoring_version,
+            "eligibility_status": top_match.eligibility_status,
+            "eligibility_reasons": top_match.eligibility_reasons or [],
+            "explanation": top_match.explanation or {},
+            "skip_reason": top_match.skip_reason,
+            "hard_blockers": (top_match.explanation or {}).get("hard_blockers") or [],
+            "recommended_cv": (
+                cv_payload(db.get(CandidateCV, top_match.recommended_cv_id))
+                if top_match.recommended_cv_id
+                else None
+            ),
+            "scored_at": iso(top_match.scored_at),
+            "qualified_at": iso(top_match.qualified_at),
+        }
+    data["qualification"] = qualification
+    from app.services.job_lifecycle import lifecycle_rows, provenance_rows
+
+    data["provenance"] = [
+        {
+            "id": str(row.id),
+            "field": row.field,
+            "value_summary": row.value_summary,
+            "source_id": str(row.source_id) if row.source_id else None,
+            "source_url": row.source_url,
+            "extractor": row.extractor,
+            "confidence": row.confidence,
+            "observed_at": iso(row.observed_at),
+        }
+        for row in provenance_rows(db, job.id)
+    ]
+    data["lifecycle"] = [
+        {
+            "id": str(row.id),
+            "event": row.event,
+            "source_id": str(row.source_id) if row.source_id else None,
+            "detail": row.detail,
+            "actor": row.actor,
+            "observed_at": iso(row.observed_at),
+        }
+        for row in lifecycle_rows(db, job.id)
+    ]
+    if job.repost_of_id:
+        prior = db.get(JobOpening, job.repost_of_id)
+        data["repost_of"] = (
+            {"id": str(prior.id), "title": prior.title, "url": prior.url} if prior else None
+        )
+    else:
+        data["repost_of"] = None
     tailored_rows = db.scalars(
         select(JobCV).where(JobCV.job_id == job.id).order_by(JobCV.generated_at.desc())
     ).all()
@@ -336,6 +428,8 @@ def application_event_payload(event: ApplicationEvent) -> dict[str, Any]:
         "payload": event.payload,
         "occurred_at": iso(event.occurred_at),
         "created_by": event.created_by,
+        "actor_type": event.actor_type,
+        "actor_id": event.actor_id,
         "created_at": iso(event.created_at),
     }
 
@@ -384,6 +478,7 @@ def application_payload(
         "workplace_type": job.workplace_type if job else None,
         "job_url": job.url if job else None,
         "job_is_active": job.is_active if job else None,
+        "job_status": job.status if job else None,
         "provider": job.provider if job else None,
         "board": job.board if job else None,
         "profile_id": str(application.profile_id) if application.profile_id else None,
@@ -399,15 +494,65 @@ def application_payload(
         "created_by": application.created_by,
         "created_at": iso(application.created_at),
         "updated_at": iso(application.updated_at),
-        "match": {
-            "score": match.score,
-            "matching_skills": match.matching_skills or [],
-            "missing_skills": match.missing_skills or [],
-            "disqualifiers": match.disqualifiers or [],
-            "reasons": match.reasons or [],
-        }
-        if match
-        else None,
+        "approval_status": application.approval_status,
+        "score": match.score if match else None,
+        "eligibility_status": match.eligibility_status if match else None,
+        "passed_threshold": bool(match.passed_threshold) if match else None,
+        "skip_reason": match.skip_reason if match else None,
+        "qualified_at": iso(match.qualified_at) if match else None,
+        "recommended_cv": (
+            cv_payload(db.get(CandidateCV, match.recommended_cv_id))
+            if match and match.recommended_cv_id
+            else None
+        ),
+        "decision_reason": application.decision_reason,
+        "blocked_reason": application.blocked_reason,
+        "manual_handoff_reason": application.manual_handoff_reason,
+        "approved_by": application.approved_by,
+        "approved_at": iso(application.approved_at),
+        "decision_by": application.decision_by,
+        "decided_at": iso(application.decided_at),
+        "decision_locked": bool(application.decision_locked),
+        "mode_at_submission": application.mode_at_submission,
+        "submission_fingerprint": application.submission_fingerprint,
+        "next_action_at": iso(application.next_action_at),
+        "submission_status": application.submission_status,
+        "submission_channel": application.submission_channel,
+        "submission_confirmation_ref": application.submission_confirmation_ref,
+        "submission_note": application.submission_note,
+        "submitted_at": iso(application.submitted_at),
+        "approved_package_id": (
+            str(application.approved_package_id) if application.approved_package_id else None
+        ),
+        "match": (
+            {
+                "id": str(match.id),
+                "score": match.score,
+                "threshold": match.threshold,
+                "passed_threshold": bool(match.passed_threshold),
+                "scoring_version": match.scoring_version,
+                "eligibility_status": match.eligibility_status,
+                "eligibility_reasons": match.eligibility_reasons or [],
+                "explanation": match.explanation or {},
+                "skip_reason": match.skip_reason,
+                "hard_blockers": (match.explanation or {}).get("hard_blockers") or [],
+                "matching_skills": match.matching_skills or [],
+                "missing_skills": match.missing_skills or [],
+                "disqualifiers": match.disqualifiers or [],
+                "reasons": match.reasons or [],
+                "recommended_cv_id": (
+                    str(match.recommended_cv_id) if match.recommended_cv_id else None
+                ),
+                "recommended_cv": (
+                    cv_payload(db.get(CandidateCV, match.recommended_cv_id))
+                    if match.recommended_cv_id
+                    else None
+                ),
+                "scored_at": iso(match.scored_at),
+            }
+            if match
+            else None
+        ),
     }
     if include_history:
         events = db.scalars(
@@ -590,3 +735,274 @@ def search_job_openings(
         .offset(max(0, int(offset)))
     ).all()
     return [(job, company) for job, company in rows], total
+
+
+
+# ---------------------------------------------------------------------------
+# POC platform presenters: approval queue, schedules, health, logs
+# ---------------------------------------------------------------------------
+
+
+def schedule_payload(schedule: Schedule, active_run: DiscoveryRun | None = None) -> dict[str, Any]:
+    return {
+        "id": str(schedule.id),
+        "name": schedule.name,
+        "kind": schedule.kind,
+        "timezone": schedule.timezone,
+        "recurrence": schedule.recurrence or {},
+        "enabled": bool(schedule.enabled),
+        "paused_at": iso(schedule.paused_at),
+        "next_run_at": iso(schedule.next_run_at),
+        "last_run_at": iso(schedule.last_run_at),
+        "config": schedule.config or {},
+        "created_by": schedule.created_by,
+        "updated_by": schedule.updated_by,
+        "created_at": iso(schedule.created_at),
+        "updated_at": iso(schedule.updated_at),
+        "active_run": (
+            {
+                "id": str(active_run.id),
+                "status": active_run.status,
+                "stage": active_run.stage,
+                "started_at": iso(active_run.started_at),
+            }
+            if active_run is not None
+            else None
+        ),
+    }
+
+
+def watchlist_payload(
+    row: CompanyWatchlist,
+    company: Company | None,
+    *,
+    active_jobs: int | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": str(row.id),
+        "company_id": str(row.company_id),
+        "company_name": company.name if company else None,
+        "company_domain": company.domain if company else None,
+        "careers_url": company.careers_url if company else None,
+        "hq_city": company.hq_city if company else None,
+        "hq_country": company.hq_country if company else None,
+        "priority": row.priority,
+        "enabled": bool(row.enabled),
+        "check_interval_minutes": int(row.check_interval_minutes or 60),
+        "last_checked_at": iso(row.last_checked_at),
+        "active_jobs": active_jobs,
+        "created_at": iso(row.created_at),
+        "updated_at": iso(row.updated_at),
+    }
+
+
+def audit_event_payload(event: AuditEvent) -> dict[str, Any]:
+    return {
+        "id": str(event.id),
+        "actor_type": event.actor_type,
+        "actor_id": event.actor_id,
+        "action": event.action,
+        "entity_type": event.entity_type,
+        "entity_id": event.entity_id,
+        "payload": event.payload or {},
+        "created_at": iso(event.created_at),
+    }
+
+
+def execution_log_payload(task: DiscoveryTask, run: DiscoveryRun | None) -> dict[str, Any]:
+    return {
+        "id": str(task.id),
+        "run_id": str(task.run_id),
+        "run_kind": run.run_kind if run else None,
+        "run_status": run.status if run else None,
+        "run_error": run.error if run else None,
+        "triggered_by": run.triggered_by if run else None,
+        "schedule_id": str(run.schedule_id) if run and run.schedule_id else None,
+        "stage": task.stage,
+        "task_type": task.task_type,
+        "company_id": str(task.company_id) if task.company_id else None,
+        "status": task.status,
+        "attempts": task.attempts,
+        "max_attempts": task.max_attempts,
+        "error": task.error,
+        "result": task.result,
+        "payload": task.payload or {},
+        "created_at": iso(task.created_at),
+        "started_at": iso(task.started_at),
+        "finished_at": iso(task.finished_at),
+        "available_at": iso(task.available_at),
+    }
+
+
+APPROVAL_SORTS = ("score", "qualified_at", "created_at", "updated_at", "company", "title")
+
+
+def search_approval_queue(
+    db: Session,
+    *,
+    q: str | None = None,
+    state: list[str] | None = None,
+    min_score: float | None = None,
+    max_score: float | None = None,
+    eligibility: list[str] | None = None,
+    source: str | None = None,
+    location: str | None = None,
+    company: str | None = None,
+    profile_id: Any | None = None,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+    sort: str = "score",
+    order: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> tuple[list[tuple[JobApplication, JobMatch | None]], int, dict[str, int]]:
+    """Filtered, deterministically sorted approval queue query."""
+    from app.services.approval_queue import APPROVAL_STATUSES
+
+    def _joins(stmt: Any) -> Any:
+        return (
+            stmt.select_from(JobApplication)
+            .join(JobOpening, JobOpening.id == JobApplication.job_id)
+            .outerjoin(Company, Company.id == JobOpening.company_id)
+            .outerjoin(
+                JobMatch,
+                and_(
+                    JobMatch.job_id == JobApplication.job_id,
+                    JobMatch.profile_id == JobApplication.profile_id,
+                ),
+            )
+        )
+
+    filters: list[Any] = []
+    state_filters: list[Any] = []
+    if q and q.strip():
+        like = f"%{q.strip()}%"
+        filters.append(
+            or_(
+                JobOpening.title.ilike(like),
+                Company.name.ilike(like),
+                JobOpening.location.ilike(like),
+                JobOpening.location_city.ilike(like),
+            )
+        )
+    if state:
+        state_filters.append(JobApplication.approval_status.in_(state))
+    if min_score is not None:
+        filters.append(JobMatch.score >= float(min_score))
+    if max_score is not None:
+        filters.append(JobMatch.score <= float(max_score))
+    if eligibility:
+        filters.append(JobMatch.eligibility_status.in_(eligibility))
+    if source:
+        text = source.strip().lower()
+        filters.append(
+            or_(
+                func.lower(JobOpening.provider) == text,
+                func.lower(JobOpening.board) == text,
+                func.lower(JobOpening.source) == text,
+            )
+        )
+    if location:
+        like = f"%{location.strip()}%"
+        filters.append(
+            or_(
+                JobOpening.location_city.ilike(like),
+                JobOpening.location.ilike(like),
+                JobOpening.location_country.ilike(like),
+            )
+        )
+    if company:
+        like = f"%{company.strip()}%"
+        filters.append(or_(Company.name.ilike(like), Company.domain.ilike(like)))
+    if profile_id is not None:
+        filters.append(JobApplication.profile_id == profile_id)
+    if date_from is not None:
+        filters.append(JobApplication.created_at >= date_from)
+    if date_to is not None:
+        filters.append(JobApplication.created_at <= date_to)
+
+    all_filters = [*filters, *state_filters]
+    base = _joins(select(JobApplication, JobMatch))
+    for condition in all_filters:
+        base = base.where(condition)
+
+    count_stmt = _joins(select(func.count(JobApplication.id)))
+    for condition in all_filters:
+        count_stmt = count_stmt.where(condition)
+    total = int(db.scalar(count_stmt) or 0)
+
+    counts: dict[str, int] = {status: 0 for status in APPROVAL_STATUSES}
+    counts_stmt = _joins(
+        select(JobApplication.approval_status, func.count(JobApplication.id))
+    )
+    for condition in filters:
+        counts_stmt = counts_stmt.where(condition)
+    counts_stmt = counts_stmt.group_by(JobApplication.approval_status)
+    for status_value, count in db.execute(counts_stmt).all():
+        key = str(status_value or "qualified")
+        counts[key] = counts.get(key, 0) + int(count or 0)
+
+    sort_key = sort if sort in APPROVAL_SORTS else "score"
+    default_direction = "asc" if sort_key in {"company", "title"} else "desc"
+    direction = order if order in {"asc", "desc"} else default_direction
+    descending = direction == "desc"
+    if sort_key == "score":
+        primary = JobMatch.score
+    elif sort_key == "qualified_at":
+        primary = JobMatch.qualified_at
+    elif sort_key == "created_at":
+        primary = JobApplication.created_at
+    elif sort_key == "updated_at":
+        primary = JobApplication.updated_at
+    elif sort_key == "company":
+        primary = _lower_text(Company.name)
+    else:
+        primary = _lower_text(JobOpening.title)
+    ordered = primary.desc() if descending else primary.asc()
+    order_by = [
+        ordered.nulls_last(),
+        JobMatch.score.desc().nulls_last(),
+        JobApplication.updated_at.desc().nulls_last(),
+        JobApplication.id.asc(),
+    ]
+    rows = db.execute(
+        base.order_by(*order_by).limit(max(1, min(200, int(limit)))).offset(max(0, int(offset)))
+    ).all()
+    return [(app, match) for app, match in rows], total, counts
+
+
+
+def approval_queue_row(
+    db: Session, application: JobApplication, match: JobMatch | None
+) -> dict[str, Any]:
+    """Row payload for the approval queue list."""
+    row = application_payload(db, application)
+    profile = (
+        db.get(CandidateProfile, application.profile_id)
+        if application.profile_id is not None
+        else None
+    )
+    latest = db.scalar(
+        select(ApplicationEvent)
+        .where(ApplicationEvent.application_id == application.id)
+        .order_by(ApplicationEvent.occurred_at.desc(), ApplicationEvent.created_at.desc())
+        .limit(1)
+    )
+    job = db.get(JobOpening, application.job_id)
+    row.update(
+        {
+            "profile_name": profile.name if profile else None,
+            "latest_event": application_event_payload(latest) if latest else None,
+            "job_status": job.status if job else None,
+            "job_is_active": bool(job.is_active) if job else None,
+            "job_description_insufficient": bool(job.description_insufficient) if job else None,
+            "source": (
+                (job.board or job.provider or job.source) if job else None
+            ),
+            "decision_locked": bool(application.decision_locked),
+            "eligibility_reasons": (
+                (match.eligibility_reasons or []) if match else []
+            ),
+        }
+    )
+    return row

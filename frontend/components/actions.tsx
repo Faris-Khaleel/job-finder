@@ -399,3 +399,61 @@ export function ApplicationControls({
     </form>
   );
 }
+
+export function CompanyAutomationToggle({
+  companyId,
+  allowed,
+  blockReason,
+  allowedBy,
+}: {
+  companyId: string;
+  allowed: boolean;
+  blockReason: string | null;
+  allowedBy: string | null;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function toggle() {
+    let reason: string | null = null;
+    if (allowed) {
+      reason = window.prompt("Reason for disabling automated submission/outreach for this company?") ?? "";
+      if (!reason.trim()) return;
+    } else if (
+      !window.confirm(
+        "Allow automated application submission/outreach for this company? Every autopilot gate (CV approval, answers, caps, email policy) must still pass.",
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await sendJson(`/companies/${companyId}/automation-permission`, "POST", {
+        allowed: !allowed,
+        reason: reason?.trim() || null,
+        actor_id: "operator",
+      });
+      router.refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "request failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <span className="row" style={{ gap: 8 }}>
+      <span className={`badge ${allowed ? "ok" : "neutral"}`}>
+        automation permission: {allowed ? "allowed" : "not allowed"}
+      </span>
+      <button type="button" className={`button small ${allowed ? "danger" : "secondary"}`} disabled={busy} onClick={toggle}>
+        {busy ? "Saving…" : allowed ? "Disable automation" : "Allow automation"}
+      </button>
+      {allowedBy ? <span className="cell-sub">by {allowedBy}</span> : null}
+      {!allowed && blockReason ? <span className="cell-sub">{blockReason}</span> : null}
+      {error ? <span className="badge bad">{error}</span> : null}
+    </span>
+  );
+}

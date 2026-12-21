@@ -186,6 +186,87 @@ include run/task/stage ids so incidents can be traced without logging payloads.
   LLM only nudges a bounded amount above a score floor and never overrides
   disqualifiers or runs when disabled (default).
 
+### Job platform POC controls
+
+- **No outbound action path.** The POC adds no application submission, browser
+  form filling, message sending or autopilot execution route. Approving in the
+  queue only records a locked human decision and manual-handoff metadata.
+  Policy flags for autopilot/email sending remain off and have no executor.
+- **Append-only history and locked decisions.** `application_events`,
+  `audit_events`, `job_field_evidence` and `job_lifecycle_events` reject ORM
+  updates/deletes. `approved`/`rejected` approval states and `decision_locked`
+  block further decisions and automated re-scoring; approval also refuses
+  inactive jobs, ineligible matches, below-threshold matches and hard blockers.
+  Audit payloads are redacted for secret-like keys and bearer tokens.
+- **Kill switch.** `POST /api/automation/emergency-stop` halts automated
+  pipeline stages and schedule run creation; stop/resume is audited. Schedules
+  cannot overlap and manual run-now is refused while stopped.
+- **Untrusted URLs and feeds.** Manual URL intake and RSS/JSON/Atom feed
+  fetching validate every redirect hop with `ensure_public_url`, respect
+  `robots.txt` when enabled, and do not bypass logins or CAPTCHAs. HTML is
+  stripped to text; JSON-LD is parsed as data, never executed. Malformed or
+  incomplete feeds are failures and never close postings or count as missing
+  polls.
+- **No inferred sensitive facts.** Eligibility facts (work authorization,
+  sponsorship, languages, relocation) are operator-supplied profile fields.
+  When absent the gate returns `needs_review`; it does not infer them from a
+  name or CV. The optional LLM nudge is clamped, off by default and cannot
+  change eligibility status.
+- **Workday/Oracle are manual-intake only.** They are detected for operator
+  visibility but never auto-polled; LinkedIn/Indeed remain excluded from
+  automated scraping.
+- **Same-origin writes.** All new dashboard mutations go through the existing
+  `/api/proxy/[...path]` same-origin check; the API key stays server-side.
+
+### Autopilot, submission and email controls (Phases 2-4)
+
+- **Full gate before any outbound action.** Approval mode requires a human
+  approved application and hash-bound approved package; autopilot additionally
+  requires the complete truth table (global flag, emergency stop off, profile
+  autopilot mode, score ≥ 85/floor on `weighted-v2`, eligible, open/fresh job,
+  not applied repost/fingerprint, CV approved for autopilot, fact check
+  passed, all required/sensitive answers approved and current, no active or
+  uncertain submission, company automation permission, channel allowlist,
+  daily/company caps, domain pacing, provider circuit closed). Gate snapshots
+  are audited before/after every attempt.
+- **Single transmission, uncertainty never retried blindly.** The attempt row
+  is committed before any email/form call. Definite pre-send failures may
+  retry; `started`, `uncertain` and `succeeded` block duplicates.
+  `submission_uncertain` requires operator reconciliation or email
+  confirmation evidence; reconciliation never auto-retries.
+- **Playwright guardrails.** Public URL validation on every hop, employer
+  domain or supported ATS allowlist only, Workday/Oracle/LinkedIn/Indeed/
+  Glassdoor/Bayt refused, no CAPTCHA solving, no login/account creation, no
+  password fields, unknown mandatory fields block before submit. Screenshots
+  and confirmation text are stored append-only under `EVIDENCE_DIR` with
+  0600 files.
+- **Email and outreach approval gates.** Reply drafts and outreach drafts are
+  fact-gated and require explicit human approval before sending; offers are
+  never drafted automatically; interview/assessment invitations only create
+  unconfirmed suggestions; human classification overrides are locked.
+  Sending requires `email_send_enabled`, a connected enabled account, and
+  suppression + approved/exportable email checks at send time. Inbound HTML is
+  stripped to text; prompt-injection-like text is flagged as untrusted and
+  never executed.
+- **Secrets and answer encryption.** Sensitive answer-bank values and account
+  credentials are AES-256-GCM encrypted at rest with per-record AAD
+  (`answer:<profile>:<key>` / `secret:<name>`); the master key comes from
+  `SECRET_KEY` or a local `.artifacts/secrets.key` file generated mode 0600
+  (never stored in the DB). API payloads are metadata-only/write-only for
+  secrets; sensitive answer values are masked in all read endpoints.
+- **Scoped API keys.** DB keys are stored as SHA-256 hashes with explicit
+  scopes and optional expiry; bootstrap `ADMIN_API_KEY` keeps `*`; local dev
+  with no env key remains unrestricted. Outbound-capable routes require
+  `applications:submit`, `applications:approve`, `email:send`,
+  `settings:write`, `secrets:manage` or `api_keys:manage`.
+- **Human locks respected.** Human-classified email threads are never
+  overwritten by rules; approved/rejected application decisions stay locked;
+  automated email classification never auto-accepts offers/assessments or
+  rejects applications.
+- **KVKK/GDPR:** encrypted answer-bank values and email content should follow
+  the operator's retention policy; deleting an email account deletes its
+  secret and tokens; evidence artifacts are redacted by default.
+
 ### Deployment
 
 - Run behind TLS (reverse proxy or ingress).

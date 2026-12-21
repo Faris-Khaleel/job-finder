@@ -1,6 +1,6 @@
 # Tasks
 
-Status: 18 December 2026. Checked items are implemented **and** exercised by a
+Status: 21 December 2026. Checked items are implemented **and** exercised by a
 test or the POC.
 
 ## Done
@@ -245,6 +245,162 @@ test or the POC.
       persists across reloads, and mobile/compact-rail layouts keep the toggle
       visible; `npx tsc --noEmit` and `npm run build` clean.
 
+### Job platform POC: verified pipeline to the approval queue (21 Dec 2026)
+
+- [x] Additive migration `d9e0f1a2b3c4` applied to local PostgreSQL: profile
+      eligibility facts/mode, job/source lifecycle fields, qualification v2
+      fields on matches, approval workflow fields on applications, and new
+      `schedules`, `company_watchlist`, `job_field_evidence`,
+      `job_lifecycle_events`, `automation_policy`, `provider_state`,
+      `audit_events` tables (37 metadata tables); append-only ORM guards for
+      history tables.
+- [x] Qualification v2 (`weighted-v2`): mandatory nine-rule eligibility gate
+      with pass/fail/needs_review status plus profile fact + posting evidence,
+      weighted scoring (skills 30, experience 25, seniority 15, role relevance
+      15, location 10, compensation 5) with missing-data renormalisation,
+      structured explanation, skip reasons, recommended CV, thin-description
+      flag/discount. LLM stays off by default, is clamped, and cannot change
+      eligibility. Legacy breakdown keys preserved for compatibility.
+- [x] Discovery/extraction v2: Workable, SmartRecruiters, Teamtailor,
+      Recruitee and BambooHR adapters; enriched Greenhouse/Lever/Ashby;
+      Workday/Oracle detection as manual-intake-only; generic schema.org
+      `JobPosting` JSON-LD parser; RSS/Atom/JSON feed adapter; manual public
+      URL intake (`POST /api/jobs/intake`) with safe redirect/robots handling
+      and intake run traceability; JobSpy circuit-breaker/blocked-board
+      reporting; description backfill that never shortens text or invents fields.
+- [x] Dedupe/lifecycle: fingerprint (company + title + city), content and
+      description hashes, duplicate-prevented counters on merges, source
+      missing/gone tracking, close only after threshold on fully-successful
+      polls (never on failed/incomplete polls), 404/410 closes, repost linking
+      within 180 days, append-only field provenance and lifecycle events.
+- [x] Asia/Dubai schedules: defaults Job discovery every 3h, Priority company
+      poll hourly, Expired cleanup daily 02:00; create/edit/pause/resume,
+      manual run-now, non-overlapping active runs, unique
+      `(schedule_id, scheduled_for)` slots with idempotent firing and skipped
+      missed slots; priority company watchlist CRUD; worker maintenance tick
+      ensures defaults and fires due runs.
+- [x] Approval queue: `qualified → awaiting_approval → approved/rejected/
+      needs_info` separate from the 12 legacy application statuses; queue row
+      per canonical job; filters and deterministic sort; recommended CV shown;
+      approve/reject/skip/needs-info with reason; immutable application events;
+      approved/rejected locked against further decisions and automated
+      re-scoring; approval blocks on inactive/ineligible/below-threshold/hard-
+      blocker jobs; approve only prepares manual handoff and never submits.
+- [x] Visibility/safety: Approvals, Schedules (+watchlist), Providers,
+      Analytics pages; manual URL intake and lifecycle/provenance/explanation
+      on Jobs; Settings profile eligibility facts + re-score + automation
+      policy/kill switch; execution logs + audit events on Runs; provider
+      health with circuit state/blocked boards/spend; POC analytics summary
+      (qualified requires eligible + passed threshold); audit events on
+      decisions/policy/schedule/profile changes; emergency stop halts
+      automated stages and schedule runs.
+- [x] Tests: six new POC test modules (`test_poc_qualification.py`,
+      `test_poc_schedules.py`, `test_poc_lifecycle_intake.py`,
+      `test_poc_approval_automation.py`, `test_poc_ats.py`, `test_poc_api.py`,
+      `test_poc_stages.py`)
+      covering gate rules, weights/renormalisation, LLM immutability,
+      schedules/idempotency/no-overlap/pause/run-now, lifecycle/closed/repost/
+      provenance, JSON-LD/feeds/intake safety, ATS adapters, approval
+      workflow/locks/audit, autopilot gate truth table, circuit breaker, and
+      all new API endpoints. Full suite: **288 passed**, `ruff check app tests`
+      clean; `npx tsc --noEmit` and `npm run build` clean.
+- [x] Live verification (21 Dec 2026): `alembic upgrade head` applied; 212
+      pre-POC jobs got derived fingerprints/content hashes via
+      `leadforge backfill-job-metadata`; default schedules created; all 212
+      active jobs re-scored `weighted-v2` -> 26 passed threshold and entered
+      `awaiting_approval`, 203 `needs_review`, 9 `ineligible`, 0 `qualified`
+      because live profile work-authorization/sponsorship/language/relocation
+      facts are still unset (operator must supply them in Settings; nothing
+      inferred). Dashboard smoke: `/approvals`, `/schedules`, `/providers`,
+      `/analytics`, `/settings`, `/jobs`, job detail, `/runs` return 200 on the
+      live API; same-origin proxy writes succeed and cross-origin writes get
+      403. Playwright smoke across all main pages in dark and light themes:
+      zero console/page errors, theme default follows system and toggle
+      persists across reload.
+- [x] Docs updated: README, `docs/API.md`, `docs/ARCHITECTURE.md`,
+      `docs/DATABASE_SCHEMA.md`, `docs/SECURITY.md`.
+
+### Autopilot / full automation platform (21 Dec 2026)
+
+- [x] Additive migration `f4181f9577b7` applied to local PostgreSQL and
+      verified with `alembic check` (no drift): 15 new tables
+      (`answer_bank`, `application_packages`, `application_questions`,
+      `application_attempts`, `evidence_artifacts`, `secrets`, `api_keys`,
+      `email_accounts`, `email_threads`, `email_messages`,
+      `email_classifications`, `email_reply_drafts`, `interviews`,
+      `daily_summaries`, `daily_metrics`) plus automation/submission columns on
+      companies, CVs, applications and outreach contacts (52 metadata tables).
+- [x] Answer bank: encrypted sensitive answers (AES-256-GCM, masked in API),
+      explicit approval/versioning, same-value saves preserve approval,
+      deterministic question matching, deactivate.
+- [x] Application packages: deterministic cover letter/introduction/recruiter
+      message from profile/CV/job facts, fact gate (numbers, skills subset, no
+      new contact details), question extraction (standard + posting-detected),
+      answer snapshot without plaintext sensitive values, content-hash binding,
+      edit → new superseding version, approve/reject, recommended CV variant
+      approval/revocation for autopilot.
+- [x] Submission engine: full approval-mode and autopilot truth-table gates,
+      official channel selection (manual handoff, explicit-address email,
+      allowlisted Playwright form runner), gate snapshots audited before/after,
+      durable attempts committed before outbound call, append-only evidence
+      artifacts (screenshots, confirmation text, email receipts, manual
+      attestations, reconciliation), pre-send failure retry, ambiguity →
+      `submission_uncertain` with no blind retry, operator reconciliation and
+      stale-started recovery, confirmation-email reconciliation, manual handoff
+      confirmation, withdraw.
+- [x] Playwright runner guardrails: public URL validation, employer/ATS host
+      allowlist, Workday/Oracle/LinkedIn/Indeed/Glassdoor/Bayt refused, CAPTCHA
+      and login walls → manual handoff with zero fills, unknown required field
+      stop before submit, no confirmation → uncertain, screenshot/confirmation
+      evidence.
+- [x] Email platform: Gmail OAuth/API, Microsoft Graph OAuth/API and IMAP/SMTP
+      connectors; encrypted account secrets; deterministic rule classifier with
+      human overrides locked; thread linking; confirmation emails resolve
+      submitted/uncertain with evidence; interview invitations create
+      unconfirmed suggestions; reply drafts fact-gated and approval-gated
+      before send with policy/suppression/account checks; outreach drafts
+      capped at 2 contacts/company/30 days, approval-gated before send;
+      interviews ICS + Asia/Dubai; daily summaries.
+- [x] Credentials/API security: encrypted `secrets` store with local 0600 key
+      file fallback, write-only metadata API; scoped SHA-256 API keys with
+      bootstrap env full scope; scope dependencies on approve/submit/email/
+      settings/secrets/api-keys routes; company automation permission opt-in
+      and audit; new schedules autopilot (30m), reconcile (15m), email sync
+      (30m), daily summary (08:00 Asia/Dubai); emergency stop halts them all.
+- [x] Dashboard: Answer bank page; Emails page (account connect/sync, thread
+      classifications, locked human override, link application, fact-gated
+      reply draft approve/send/discard); Interviews page (month filter,
+      confirm/complete, ICS); Application detail autopilot panel (package
+      builder/editor, hash-bound approve/reject, submit with mode/channel,
+      manual handoff confirm, reconcile, attempts/evidence, outreach
+      approve/send); Settings CV autopilot approval/preview + secrets/scoped
+      API keys; company automation permission toggle; analytics automation
+      counters; sidebar navigation updated.
+- [x] Tests: four new modules (`test_autopilot_packages.py`,
+      `test_autopilot_submission.py`, `test_email_platform.py`,
+      `test_autopilot_api.py`) covering encrypted answers, package fact gate/
+      versions/approval binding, approval + autopilot gates, caps/circuit/
+      pacing, email SMTP success/refusal/ambiguity, Playwright success/CAPTCHA/
+      unknown field/redirect/ambiguity, manual handoff/reconciliation/stale
+      attempts, email classification/sync/override lock/confirmation evidence,
+      reply/outreach approval+send+suppression, interviews/ICS, secrets/OAuth
+      state/callback, API keys/scopes, company permission, all new API routes.
+      Full suite: **314 passed**, `ruff check app tests` clean, frontend
+      `npx tsc --noEmit` and `npm run build` clean.
+- [x] Live verification: migration applied and `alembic check` clean; live
+      API read smoke for all new endpoints returns 200; live Next.js pages
+      (including `/answer-bank`, `/emails`, `/interviews`, application detail
+      autopilot panel, Settings) return 200 in dark and light themes with zero
+      Playwright console/page errors; in-transaction PostgreSQL smoke exercised
+      package generation/approval + email sync (rolled back, no test rows
+      persisted). Raised default API rate limit from 120 to 600/min after
+      Playwright SSR smoke exposed 429s from many server-side reads.
+- [ ] Live outbound channels require operator-supplied credentials/facts:
+      profile eligibility facts (still unset), answer-bank answers, approved CV
+      variant, company automation permission, SMTP/Gmail/Microsoft account and
+      `email_send_enabled=true` (autopilot flag remains off by default).
+      No live application submission or email was sent during verification.
+
 ### Audit remediation (16 Dec 2026)
 
 - [x] Inferred contacts can no longer be upgraded to `domain_validated` by an
@@ -348,7 +504,7 @@ test or the POC.
 | Brief | Implementation | Why |
 | --- | --- | --- |
 | 14-stage pipeline | 12 idempotent task types covering the 14 steps | Several steps share one scrape/transaction; splitting adds queue round-trips without recoverability. Mapping is explicit in `docs/ARCHITECTURE.md`. |
-| ~20 tables | 30 tables | Added `contact_verifications`, `campaign_companies` and `job_cvs` for auditability. |
+| ~20 tables | 37 tables | Added `contact_verifications`, `campaign_companies`, `job_cvs` and the POC schedules/lifecycle/policy/audit tables for auditability. |
 | Redis if needed | No Redis | PostgreSQL `SKIP LOCKED` already provides atomic claims. |
 | Search providers incl. Firecrawl | SearXNG only for search | Firecrawl Local cannot search; cloud is paid and off by default. |
 | UltraSearch | Not integrated | No self-hosted equivalent; cloud-only. |

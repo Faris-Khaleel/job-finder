@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { tryApi } from "@/lib/api";
-import type { ApplicationDetail } from "@/lib/types";
+import type {
+  ApplicationDetail,
+  ApplicationSubmission,
+  OutreachEntry,
+} from "@/lib/types";
 import { formatDateTime, relativeTime, titleCase } from "@/lib/format";
 import {
   ApplicationStatusBadge,
@@ -14,6 +18,13 @@ import {
 } from "@/components/ui";
 import { ApplicationControls } from "@/components/actions";
 import { ExternalIcon } from "@/components/icons";
+import { ApprovalActions } from "@/components/approval-actions";
+import { ApplicationAutopilotPanel } from "@/components/application-autopilot";
+import {
+  ApprovalStatusBadge,
+  EligibilityBadge,
+  ExplanationPanel,
+} from "@/components/qualification";
 
 export default async function ApplicationDetailPage({
   params,
@@ -32,6 +43,11 @@ export default async function ApplicationDetailPage({
       </>
     );
   }
+
+  const [submissionResult, outreachResult] = await Promise.all([
+    tryApi<ApplicationSubmission>(`/api/applications/${id}/submission`),
+    tryApi<OutreachEntry[]>(`/api/applications/${id}/outreach`),
+  ]);
 
   return (
     <>
@@ -66,14 +82,83 @@ export default async function ApplicationDetailPage({
       <div className="stack">
         <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
           <ApplicationStatusBadge status={String(application.status)} />
+          {application.approval_status ? (
+            <ApprovalStatusBadge status={application.approval_status} />
+          ) : null}
+          {application.eligibility_status ? (
+            <EligibilityBadge status={application.eligibility_status} />
+          ) : null}
+          {application.decision_locked ? <span className="badge neutral">decision locked</span> : null}
           {application.workplace_type ? <span className="chip">{titleCase(application.workplace_type)}</span> : null}
           {application.provider ? <span className="chip mono">{application.provider}</span> : null}
           {application.board ? <span className="chip mono">{application.board}</span> : null}
           {application.job_is_active === false ? <span className="badge neutral">job inactive</span> : null}
         </div>
 
+        {submissionResult.data ? (
+          <section className="card">
+            <div className="card-head">
+              <h2>Autopilot package, submission &amp; outreach</h2>
+              <span className="mono faint">fact-gated · audited · evidence-first</span>
+            </div>
+            <div className="card-body">
+              <ApplicationAutopilotPanel
+                applicationId={application.id}
+                submission={submissionResult.data}
+                outreach={outreachResult.data ?? []}
+                profileMode={submissionResult.data.profile_mode}
+              />
+            </div>
+          </section>
+        ) : submissionResult.error ? (
+          <ErrorPanel message={submissionResult.error} />
+        ) : null}
+
         <div className="cols">
           <div className="stack">
+            <section className="card">
+              <div className="card-head">
+                <h2>Approval queue decision</h2>
+                <span className="mono faint">human decision locks</span>
+              </div>
+              <div className="card-body stack" style={{ gap: 12 }}>
+                {application.blocked_reason ? (
+                  <div className="alert">
+                    <strong>Last approval attempt blocked:</strong> {application.blocked_reason}
+                  </div>
+                ) : null}
+                {application.manual_handoff_reason ? (
+                  <div className="notice">
+                    {application.manual_handoff_reason}
+                    {application.approved_by ? ` · approved by ${application.approved_by}` : ""}
+                    {application.approved_at ? (
+                      <>
+                        {" "}
+                        · <Time value={application.approved_at} />
+                      </>
+                    ) : null}
+                  </div>
+                ) : null}
+                {application.decision_reason ? (
+                  <div className="cell-sub">
+                    <strong>Decision note:</strong> {application.decision_reason}
+                    {application.decision_by ? ` · ${application.decision_by}` : ""}
+                    {application.decided_at ? (
+                      <>
+                        {" "}
+                        · <Time value={application.decided_at} />
+                      </>
+                    ) : null}
+                  </div>
+                ) : null}
+                <ApprovalActions
+                  applicationId={application.id}
+                  approvalStatus={application.approval_status ?? "qualified"}
+                  decisionLocked={Boolean(application.decision_locked)}
+                />
+              </div>
+            </section>
+
             <section className="card">
               <div className="card-head">
                 <h2>Status & notes</h2>
@@ -241,7 +326,26 @@ export default async function ApplicationDetailPage({
                         ))}
                       </div>
                     ) : null}
-                    {application.match.reasons.length > 0 ? (
+                    {application.match.explanation ? (
+                      <ExplanationPanel
+                        score={application.match.score}
+                        threshold={application.match.threshold ?? application.match.explanation.threshold}
+                        passedThreshold={application.match.passed_threshold}
+                        scoringVersion={application.match.scoring_version}
+                        eligibilityStatus={
+                          application.match.eligibility_status ?? application.eligibility_status
+                        }
+                        rules={
+                          application.match.eligibility_reasons ??
+                          application.match.explanation.eligibility?.rules ??
+                          []
+                        }
+                        explanation={application.match.explanation}
+                        skipReason={application.match.skip_reason}
+                        hardBlockers={application.match.hard_blockers ?? []}
+                        recommendedCv={application.match.recommended_cv ?? application.recommended_cv}
+                      />
+                    ) : application.match.reasons.length > 0 ? (
                       <ul className="hunt-list">
                         {application.match.reasons.slice(0, 8).map((reason) => (
                           <li key={reason}>{reason}</li>

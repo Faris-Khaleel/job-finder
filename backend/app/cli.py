@@ -108,6 +108,10 @@ def worker(
                 from app.services.automation import run_maintenance
                 from app.services.retention import purge_expired
                 from app.services.scheduler import schedule_due_campaigns
+                from app.services.schedules import (
+                    ensure_default_schedules,
+                    schedule_due_runs,
+                )
 
                 reclaimed = reclaim_stale_tasks(db)
                 if reclaimed:
@@ -115,6 +119,10 @@ def worker(
                 scheduled = schedule_due_campaigns(db)
                 if scheduled:
                     console.print(f"scheduled {len(scheduled)} campaign run(s)")
+                ensure_default_schedules(db)
+                platform_runs = schedule_due_runs(db)
+                if platform_runs:
+                    console.print(f"scheduled {len(platform_runs)} platform run(s)")
                 maintenance = run_maintenance(db)
                 if (
                     maintenance["expired_jobs"]
@@ -326,6 +334,22 @@ def tailor_cvs(
             console.print(f"[yellow]{len(stats['errors'])} error(s):[/]")
             for entry in stats["errors"][:10]:
                 console.print(f"  {entry['job_id']} {entry['title']}: {entry['error']}")
+    finally:
+        db.close()
+
+
+@app.command("backfill-job-metadata")
+def backfill_job_metadata() -> None:
+    """Fill derived fingerprint/content hashes for pre-POC job rows."""
+    from app.services.job_lifecycle import backfill_missing_job_hashes
+
+    db = SessionLocal()
+    try:
+        stats = backfill_missing_job_hashes(db)
+        db.commit()
+        console.print(
+            f"checked {stats['checked']} job(s); filled derived hashes for {stats['updated']}"
+        )
     finally:
         db.close()
 

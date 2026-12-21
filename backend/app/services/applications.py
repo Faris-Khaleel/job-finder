@@ -224,6 +224,8 @@ def _add_event(
     payload: dict[str, Any] | None = None,
     created_by: str = "operator",
     occurred_at: datetime | None = None,
+    actor_type: str = "human",
+    actor_id: str | None = None,
 ) -> ApplicationEvent:
     event = ApplicationEvent(
         application_id=application.id,
@@ -234,6 +236,8 @@ def _add_event(
         payload=payload,
         occurred_at=_timestamp(occurred_at),
         created_by=created_by,
+        actor_type=actor_type,
+        actor_id=actor_id or created_by,
     )
     db.add(event)
     db.flush()
@@ -272,6 +276,8 @@ def create_application(
     interview_at: datetime | None = None,
     created_by: str = "operator",
     occurred_at: datetime | None = None,
+    approval_status: str | None = None,
+    actor_type: str = "human",
 ) -> JobApplication:
     """Create the single application row allowed for a job."""
     existing = db.scalar(select(JobApplication).where(JobApplication.job_id == job.id))
@@ -296,6 +302,7 @@ def create_application(
         ),
         interview_at=_aware(interview_at),
         created_by=created_by,
+        approval_status=approval_status or "qualified",
     )
     if normalized in TERMINAL_STATUSES:
         app.closed_at = at
@@ -315,9 +322,12 @@ def create_application(
             "cv_id": str(resolved_cv.id) if resolved_cv else None,
             "cv_name": resolved_cv.name if resolved_cv else None,
             "cv_version": resolved_cv.version if resolved_cv else None,
+            "approval_status": app.approval_status,
         },
         created_by=created_by,
         occurred_at=at,
+        actor_type=actor_type,
+        actor_id=created_by,
     )
     return app
 
@@ -394,6 +404,8 @@ def transition_application(
     created_by: str = "operator",
     payload: dict[str, Any] | None = None,
     occurred_at: datetime | None = None,
+    actor_type: str = "human",
+    actor_id: str | None = None,
 ) -> JobApplication:
     """Validate and apply a status transition, appending an audit event.
 
@@ -435,6 +447,8 @@ def transition_application(
                 payload={"changes": changed, **(payload or {})},
                 created_by=created_by,
                 occurred_at=at,
+                actor_type=actor_type,
+                actor_id=actor_id,
             )
         return application
 
@@ -453,6 +467,8 @@ def transition_application(
         payload=event_payload or None,
         created_by=created_by,
         occurred_at=at,
+        actor_type=actor_type,
+        actor_id=actor_id,
     )
     return application
 
