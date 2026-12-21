@@ -76,9 +76,7 @@ def test_ats_taxonomy_and_detection() -> None:
     assert ("greenhouse", "acme") in detected
     assert ("lever", "acme") in detected
 
-    workday = detect_ats(
-        "", ["https://acme.wd3.myworkdayjobs.com/en-US/careers/job/qa-1"]
-    )
+    workday = detect_ats("", ["https://acme.wd3.myworkdayjobs.com/en-US/careers/job/qa-1"])
     assert ("workday", "acme") in workday
     oracle = detect_ats(
         "",

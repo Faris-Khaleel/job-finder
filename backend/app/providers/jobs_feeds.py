@@ -477,11 +477,7 @@ def parse_feed(
             or node.find("summary")
             or node.find("content")
         )
-        description = (
-            strip_html(description_tag.get_text())
-            if description_tag is not None
-            else ""
-        )
+        description = strip_html(description_tag.get_text()) if description_tag is not None else ""
         date_tag = (
             node.find("pubDate")
             or node.find("published")
@@ -539,9 +535,7 @@ class FeedFetchResult:
     error: str | None = None
 
 
-def _default_fetch(
-    url: str, timeout: float
-) -> tuple[int | None, str, str, str]:
+def _default_fetch(url: str, timeout: float) -> tuple[int | None, str, str, str]:
     """GET a feed safely, validating each redirect hop. Returns status/text/type/final."""
     current = url
     headers = {
@@ -556,9 +550,7 @@ def _default_fetch(
             for _ in range(6):
                 ensure_public_url(current)
                 resp = client.get(current)
-                if resp.status_code in (301, 302, 303, 307, 308) and resp.headers.get(
-                    "location"
-                ):
+                if resp.status_code in (301, 302, 303, 307, 308) and resp.headers.get("location"):
                     current = urljoin(current, resp.headers["location"])
                     continue
                 content_type = resp.headers.get("content-type", "")
@@ -629,8 +621,7 @@ def fetch_feed(
                 result.error = "invalid JSON feed"
                 return result
             has_items = isinstance(payload, list) or (
-                isinstance(payload, dict)
-                and ("items" in payload or "jobs" in payload)
+                isinstance(payload, dict) and ("items" in payload or "jobs" in payload)
             )
             if not has_items:
                 result.error = "JSON payload has no feed items/jobs"

@@ -677,9 +677,7 @@ def _skills_component(
 
     matching, missing = match_skills(job_skills, profile_displays)
     description = job.description or ""
-    preferred_rx = re.compile(
-        r"\b(?:preferred|nice\s+to\s+have|bonus|a\s+plus|desirable)\b", re.I
-    )
+    preferred_rx = re.compile(r"\b(?:preferred|nice\s+to\s+have|bonus|a\s+plus|desirable)\b", re.I)
     preferred_match = preferred_rx.search(description)
     preferred_keys: set[str] = set()
     if preferred_match:
@@ -724,9 +722,7 @@ def _experience_component(job: JobOpening, profile: CandidateProfile) -> dict[st
     if profile.years_experience is None:
         return {**base, "detail": "profile years of experience not configured"}
     years = float(profile.years_experience)
-    parsed = parse_experience_range(job.experience_range) or parse_experience_range(
-        job.description
-    )
+    parsed = parse_experience_range(job.experience_range) or parse_experience_range(job.description)
     if parsed is None:
         return {**base, "detail": "no experience years stated in posting"}
     low, high = parsed
@@ -867,9 +863,7 @@ def _role_relevance_component(job: JobOpening, profile: CandidateProfile) -> dic
     if source == "description":
         detail += " (classified from description; title was not specific)"
     title_score, _ = _title_component(job.title, profile)
-    score = (
-        0.75 * family_score + 0.25 * title_score if title_score is not None else family_score
-    )
+    score = 0.75 * family_score + 0.25 * title_score if title_score is not None else family_score
     return {
         "weight": COMPONENT_WEIGHTS["role_relevance"],
         "applicable": True,
@@ -1008,9 +1002,7 @@ def _rule(
     }
 
 
-def _check_posting_open(
-    job: JobOpening, now: datetime, *, freshness_days: int
-) -> dict[str, Any]:
+def _check_posting_open(job: JobOpening, now: datetime, *, freshness_days: int) -> dict[str, Any]:
     evidence = "posting marked active"
     if not job.is_active or (job.close_reason and job.status in {"closed", "expired"}):
         return _rule(
@@ -1062,9 +1054,7 @@ def _check_posting_open(
     )
 
 
-def _check_work_authorization(
-    job: JobOpening, profile: CandidateProfile
-) -> dict[str, Any]:
+def _check_work_authorization(job: JobOpening, profile: CandidateProfile) -> dict[str, Any]:
     body = f"{job.title}\n{job.description or ''}"
     authorized = _profile_authorized_countries(profile)
     fact = (
@@ -1412,9 +1402,7 @@ def _check_already_applied(
         select(JobApplication, JobOpening)
         .join(JobOpening, JobOpening.id == JobApplication.job_id)
         .where(JobApplication.status.in_(_APPLIED_STATUSES))
-        .where(
-            (JobApplication.profile_id == profile.id) | (JobApplication.profile_id.is_(None))
-        )
+        .where((JobApplication.profile_id == profile.id) | (JobApplication.profile_id.is_(None)))
     ).all()
     for application, applied_job in applied_rows:
         if applied_job.id == job.id:
@@ -1591,11 +1579,7 @@ def qualify_job(
     blockers = (
         list(hard_blockers)
         if hard_blockers is not None
-        else (
-            _disqualifiers(db, job, profile, company, now=now)
-            if db is not None
-            else []
-        )
+        else (_disqualifiers(db, job, profile, company, now=now) if db is not None else [])
     )
     description_text = (job.description or "").strip()
     description_chars = len(description_text)
@@ -1626,14 +1610,8 @@ def qualify_job(
     if blockers:
         skip_reason = "hard_blocker: " + "; ".join(blockers)
     elif eligibility_status == EligibilityStatus.INELIGIBLE.value:
-        failed = [
-            rule
-            for rule in eligibility["rules"]
-            if rule["status"] == RuleStatus.FAIL.value
-        ]
-        summary = "; ".join(
-            f"{rule['rule']} ({rule['evidence']})" for rule in failed
-        )
+        failed = [rule for rule in eligibility["rules"] if rule["status"] == RuleStatus.FAIL.value]
+        summary = "; ".join(f"{rule['rule']} ({rule['evidence']})" for rule in failed)
         skip_reason = "ineligible: " + summary
     elif score < float(threshold):
         skip_reason = f"below_threshold: score {score:.1f} < threshold {float(threshold):.1f}"

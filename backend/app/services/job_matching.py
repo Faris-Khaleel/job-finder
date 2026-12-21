@@ -1181,9 +1181,7 @@ def _maybe_llm_adjust(
         if result.eligibility_status == "ineligible":
             result.passed_threshold = False
         else:
-            result.passed_threshold = (
-                not result.disqualified and result.score >= result.threshold
-            )
+            result.passed_threshold = not result.disqualified and result.score >= result.threshold
         if result.eligibility_status == "eligible" and not result.disqualified:
             if result.score >= result.threshold:
                 if (result.explanation.get("skip_reason") or "").startswith("below_threshold"):
@@ -1191,8 +1189,7 @@ def _maybe_llm_adjust(
                     result.skip_reason = None
             elif result.explanation.get("skip_reason") is None:
                 reason = (
-                    f"below_threshold: score {result.score:.1f} < "
-                    f"threshold {result.threshold:.1f}"
+                    f"below_threshold: score {result.score:.1f} < threshold {result.threshold:.1f}"
                 )
                 result.explanation["skip_reason"] = reason
                 result.skip_reason = reason
@@ -1300,9 +1297,7 @@ def score_job_for_profiles(
             settings=settings,
         )
         matches.append(
-            persist_job_match(
-                db, job, profile, result, now=now, queue_approval=queue_approval
-            )
+            persist_job_match(db, job, profile, result, now=now, queue_approval=queue_approval)
         )
     return matches
 
@@ -1354,9 +1349,7 @@ def score_active_jobs(
             now=now,
             settings=settings,
         )
-        persist_job_match(
-            db, job, profile, result, now=now, queue_approval=queue_approval
-        )
+        persist_job_match(db, job, profile, result, now=now, queue_approval=queue_approval)
         scored += 1
         total += result.score
         if result.disqualified:

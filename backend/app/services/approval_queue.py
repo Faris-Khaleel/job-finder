@@ -224,9 +224,7 @@ def decide_application(
     """Apply a human approval-queue decision with locking and audit."""
     target = normalize_approval_status(decision)
     if target not in {"approved", "rejected", "needs_info"}:
-        raise InvalidApprovalTransition(
-            "decision must be one of approved, rejected, needs_info"
-        )
+        raise InvalidApprovalTransition("decision must be one of approved, rejected, needs_info")
     if application.decision_locked or application.approval_status in LOCKED_APPROVAL_STATUSES:
         raise DecisionLockedError(
             f"application already has a locked decision '{application.approval_status}'"
@@ -259,7 +257,7 @@ def decide_application(
         application.decision_reason = reason
         application.blocked_reason = None
         application.manual_handoff_reason = MANUAL_HANDOFF_NOTE
-        application.mode_at_submission = (profile.application_mode if profile else "approval")
+        application.mode_at_submission = profile.application_mode if profile else "approval"
         application.updated_at = at
         if job is not None:
             application.submission_fingerprint = job.fingerprint

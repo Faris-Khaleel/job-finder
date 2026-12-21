@@ -737,7 +737,6 @@ def search_job_openings(
     return [(job, company) for job, company in rows], total
 
 
-
 # ---------------------------------------------------------------------------
 # POC platform presenters: approval queue, schedules, health, logs
 # ---------------------------------------------------------------------------
@@ -932,9 +931,7 @@ def search_approval_queue(
     total = int(db.scalar(count_stmt) or 0)
 
     counts: dict[str, int] = {status: 0 for status in APPROVAL_STATUSES}
-    counts_stmt = _joins(
-        select(JobApplication.approval_status, func.count(JobApplication.id))
-    )
+    counts_stmt = _joins(select(JobApplication.approval_status, func.count(JobApplication.id)))
     for condition in filters:
         counts_stmt = counts_stmt.where(condition)
     counts_stmt = counts_stmt.group_by(JobApplication.approval_status)
@@ -971,7 +968,6 @@ def search_approval_queue(
     return [(app, match) for app, match in rows], total, counts
 
 
-
 def approval_queue_row(
     db: Session, application: JobApplication, match: JobMatch | None
 ) -> dict[str, Any]:
@@ -996,13 +992,9 @@ def approval_queue_row(
             "job_status": job.status if job else None,
             "job_is_active": bool(job.is_active) if job else None,
             "job_description_insufficient": bool(job.description_insufficient) if job else None,
-            "source": (
-                (job.board or job.provider or job.source) if job else None
-            ),
+            "source": ((job.board or job.provider or job.source) if job else None),
             "decision_locked": bool(application.decision_locked),
-            "eligibility_reasons": (
-                (match.eligibility_reasons or []) if match else []
-            ),
+            "eligibility_reasons": ((match.eligibility_reasons or []) if match else []),
         }
     )
     return row

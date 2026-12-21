@@ -82,9 +82,9 @@ def test_daily_recurrence_crosses_dubai_midnight_correctly() -> None:
     assert nxt == datetime(2026, 12, 21, 22, 0, tzinfo=UTC)
     # Exactly at 02:00 Dubai the next run is strictly after.
     at = datetime(2026, 12, 21, 22, 0, tzinfo=UTC)
-    assert compute_next_run(
-        {"kind": "daily", "time": "02:00"}, "Asia/Dubai", after=at
-    ) == datetime(2026, 12, 22, 22, 0, tzinfo=UTC)
+    assert compute_next_run({"kind": "daily", "time": "02:00"}, "Asia/Dubai", after=at) == datetime(
+        2026, 12, 22, 22, 0, tzinfo=UTC
+    )
 
 
 def test_rolling_interval_and_anchored_interval() -> None:

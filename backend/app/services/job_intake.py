@@ -166,9 +166,7 @@ def fetch_public_html(
                 except UnsafeUrl as exc:
                     return None, "", current, f"unsafe redirect: {exc}"
                 resp = client.get(current)
-                if resp.status_code in (301, 302, 303, 307, 308) and resp.headers.get(
-                    "location"
-                ):
+                if resp.status_code in (301, 302, 303, 307, 308) and resp.headers.get("location"):
                     current = urljoin(current, resp.headers["location"])
                     continue
                 return (
@@ -203,9 +201,7 @@ def _page_title(soup: BeautifulSoup) -> str | None:
     return None
 
 
-def _generic_record(
-    html: str, *, url: str, company_name: str | None
-) -> JobRecord | None:
+def _generic_record(html: str, *, url: str, company_name: str | None) -> JobRecord | None:
     soup = BeautifulSoup(html or "", "lxml")
     title = _page_title(soup)
     if not title:
@@ -677,9 +673,11 @@ def poll_feed(
     board = feed_board_key(feed_url)
     fetch_call = None
     if fetcher is not None:
+
         def fetch_call(url: str) -> tuple[int | None, str, str, str]:
             status, text, final = fetcher(url)[:3]
             return status, text or "", "", final or url
+
     result = fetch_feed(
         feed_url,
         company_name=company_name,

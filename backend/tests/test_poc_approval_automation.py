@@ -182,9 +182,7 @@ def test_sync_approval_skips_ineligible_and_below_threshold(db: Session) -> None
     company = _company(db)
     profile = _profile(db)
     job = _job(db, company)
-    ineligible = _match(
-        db, job, profile, eligibility_status="ineligible", passed_threshold=False
-    )
+    ineligible = _match(db, job, profile, eligibility_status="ineligible", passed_threshold=False)
     assert sync_approval_for_match(db, ineligible, job, profile, now=NOW) is None
 
     other_job = _job(db, company, external_id="below")
@@ -245,9 +243,7 @@ def test_approval_decision_locks_manual_handoff_and_audit(db: Session) -> None:
     with pytest.raises(DecisionLockedError):
         decide_application(db, application, "rejected", actor_id="faris", occurred_at=NOW)
     with pytest.raises(DecisionLockedError):
-        update_approval_state(
-            db, application, approval_status="needs_info", actor_id="faris"
-        )
+        update_approval_state(db, application, approval_status="needs_info", actor_id="faris")
     resynced = sync_approval_for_match(db, match, job, profile, now=NOW + timedelta(hours=1))
     assert resynced is not None
     assert resynced.approval_status == "approved"
@@ -322,9 +318,7 @@ def test_needs_info_can_return_to_queue_or_be_decided(db: Session) -> None:
     with pytest.raises(InvalidApprovalTransition):
         decide_application(db, application, "needs_info", actor_id="faris")
 
-    update_approval_state(
-        db, application, approval_status="awaiting_approval", actor_id="faris"
-    )
+    update_approval_state(db, application, approval_status="awaiting_approval", actor_id="faris")
     assert application.approval_status == "awaiting_approval"
 
     decided = decide_application(db, application, "rejected", reason="not a fit", actor_id="faris")

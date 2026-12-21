@@ -208,9 +208,7 @@ def refresh_job_hashes(job: JobOpening, *, now: datetime | None = None) -> dict[
     }
 
 
-def backfill_missing_job_hashes(
-    db: Session, *, now: datetime | None = None
-) -> dict[str, int]:
+def backfill_missing_job_hashes(db: Session, *, now: datetime | None = None) -> dict[str, int]:
     """Compute fingerprint/content/description hashes for pre-POC job rows.
 
     Only derived state is backfilled; missing facts stay missing and no
@@ -444,8 +442,13 @@ def close_job(
     if detail:
         payload.update(detail)
     record_lifecycle_event(
-        db, job, "expired" if status == "expired" else "closed",
-        source=source, detail=payload, actor=actor, observed_at=now
+        db,
+        job,
+        "expired" if status == "expired" else "closed",
+        source=source,
+        detail=payload,
+        actor=actor,
+        observed_at=now,
     )
     return True
 

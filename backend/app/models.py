@@ -974,9 +974,7 @@ class JobFieldEvidence(Base):
     """Append-only per-field provenance for a canonical job posting."""
 
     __tablename__ = "job_field_evidence"
-    __table_args__ = (
-        Index("ix_job_field_evidence_job_field", "job_id", "field"),
-    )
+    __table_args__ = (Index("ix_job_field_evidence_job_field", "job_id", "field"),)
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=new_uuid)
     job_id: Mapped[uuid.UUID] = mapped_column(

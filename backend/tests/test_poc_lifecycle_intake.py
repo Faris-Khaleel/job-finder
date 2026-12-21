@@ -298,9 +298,7 @@ def test_fingerprint_content_hash_provenance_and_lifecycle_events(db: Session) -
 def test_history_tables_are_append_only(db: Session) -> None:
     result = ingest_job_record(db, _record(), now=NOW)
     assert result is not None
-    event = db.scalar(
-        select(JobLifecycleEvent).where(JobLifecycleEvent.job_id == result.job.id)
-    )
+    event = db.scalar(select(JobLifecycleEvent).where(JobLifecycleEvent.job_id == result.job.id))
     assert event is not None
     event.detail = {"tampered": True}
     with pytest.raises(ValueError, match="append-only"):
@@ -683,9 +681,7 @@ def test_mark_job_verified_emits_events_only_on_meaningful_changes(db: Session) 
     assert [row.event for row in lifecycle_rows(db, job.id)] == first_events
 
     # Content change emits another verified event with content_changed detail.
-    mark_job_verified(
-        db, job, source, now=NOW + timedelta(hours=3), content_changed=True
-    )
+    mark_job_verified(db, job, source, now=NOW + timedelta(hours=3), content_changed=True)
     events = lifecycle_rows(db, job.id)
     assert len(events) == len(first_events) + 1
     assert events[0].event == "verified"

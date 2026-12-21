@@ -210,9 +210,7 @@ def test_rescore_queues_approvals_and_approvals_api_filters_and_sort(
     assert client.get("/api/approvals?min_score=80&max_score=10").status_code == 422
 
 
-def test_approval_decision_api_locks_and_records_audit(
-    client: TestClient, db: Session
-) -> None:
+def test_approval_decision_api_locks_and_records_audit(client: TestClient, db: Session) -> None:
     company = _company(db)
     profile = _profile(db)
     job = _job(db, company)
@@ -343,9 +341,7 @@ def test_profile_update_validates_application_mode_and_audits(
     assert duplicate.status_code == 409
 
 
-def test_schedules_api_crud_pause_resume_run_now_and_runs(
-    client: TestClient, db: Session
-) -> None:
+def test_schedules_api_crud_pause_resume_run_now_and_runs(client: TestClient, db: Session) -> None:
     response = client.get("/api/schedules")
     assert response.status_code == 200
     defaults = response.json()
@@ -442,9 +438,7 @@ def test_schedules_api_crud_pause_resume_run_now_and_runs(
     assert client.get(f"/api/schedules/{uuid.uuid4()}").status_code in {404, 405}
     missing_run = client.post(f"/api/schedules/{uuid.uuid4()}/run-now")
     assert missing_run.status_code == 404
-    missing_patch = client.patch(
-        f"/api/schedules/{uuid.uuid4()}", json={"enabled": False}
-    )
+    missing_patch = client.patch(f"/api/schedules/{uuid.uuid4()}", json={"enabled": False})
     assert missing_patch.status_code == 404
 
     run = client.post(f"/api/schedules/{schedule['id']}/run-now")
@@ -508,9 +502,7 @@ def test_watchlist_api_crud_and_validation(client: TestClient, db: Session) -> N
     )
     assert bad_priority.status_code == 422
 
-    second = client.post(
-        "/api/watchlist", json={"company_id": str(other.id), "priority": "urgent"}
-    )
+    second = client.post("/api/watchlist", json={"company_id": str(other.id), "priority": "urgent"})
     assert second.status_code == 201
     listing = client.get("/api/watchlist")
     assert listing.status_code == 200
@@ -615,9 +607,7 @@ def test_automation_policy_api_and_emergency_stop_blocks_scheduling(
     assert "automation_policy.updated" in audit_actions
 
 
-def test_providers_health_reports_states_boards_and_spend(
-    client: TestClient, db: Session
-) -> None:
+def test_providers_health_reports_states_boards_and_spend(client: TestClient, db: Session) -> None:
     now = datetime.now(UTC)
     record_provider_failure(db, "jobspy", "timeout 1", now=now)
     record_provider_failure(db, "jobspy", "timeout 2", now=now)
@@ -734,9 +724,7 @@ def test_manual_intake_api_creates_and_dedupes_job(
             "framework design, CI/CD pipelines and reliable regression suites.</p>"
         ),
         "hiringOrganization": {"name": "Careem"},
-        "jobLocation": {
-            "address": {"addressLocality": "Dubai", "addressCountry": "AE"}
-        },
+        "jobLocation": {"address": {"addressLocality": "Dubai", "addressCountry": "AE"}},
         "datePosted": "2026-12-18",
     }
     html = (

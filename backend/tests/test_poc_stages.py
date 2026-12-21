@@ -130,9 +130,7 @@ def test_scheduled_discovery_records_failed_feeds_honestly(db: Session) -> None:
     assert state.status == "degraded"
 
 
-def test_watchlist_discovery_enforces_interval_and_queues_scoring(
-    db: Session, monkeypatch
-) -> None:
+def test_watchlist_discovery_enforces_interval_and_queues_scoring(db: Session, monkeypatch) -> None:
     company = _company(db, "Acme")
     row = CompanyWatchlist(
         company_id=company.id,
@@ -147,9 +145,7 @@ def test_watchlist_discovery_enforces_interval_and_queues_scoring(
 
     def fake_discover_jobs(db_, providers_, task):
         calls.append(str(task.company_id))
-        return StageResult(
-            stats={"jobs": 2, "new": 1, "duplicates_prevented": 1, "deactivated": 0}
-        )
+        return StageResult(stats={"jobs": 2, "new": 1, "duplicates_prevented": 1, "deactivated": 0})
 
     monkeypatch.setattr("app.pipeline.stages.stage_discover_jobs", fake_discover_jobs)
     providers = SimpleNamespace(settings=None)

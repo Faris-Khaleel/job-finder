@@ -416,11 +416,7 @@ class ATSJobDiscovery(JobDiscoveryProvider):
             posting_url = (
                 item.get("postingUrl")
                 or item.get("applyUrl")
-                or (
-                    f"https://jobs.smartrecruiters.com/{token}/{identifier}"
-                    if identifier
-                    else url
-                )
+                or (f"https://jobs.smartrecruiters.com/{token}/{identifier}" if identifier else url)
             )
             records.append(
                 JobRecord(
@@ -577,7 +573,6 @@ class ATSJobDiscovery(JobDiscoveryProvider):
             )
         self.record_usage("jobs_bamboohr", success=True)
         return records
-
 
 
 def parse_jobs_from_careers_page(html: str, base_url: str) -> list[JobRecord]:
