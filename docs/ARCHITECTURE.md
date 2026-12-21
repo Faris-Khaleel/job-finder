@@ -298,10 +298,226 @@ The browser never sees the API key: server components call
 `/api/proxy/[...path]`, which forwards to FastAPI with the key injected
 server-side. The proxy is same-origin, which also avoids CORS in production.
 
-Pages: Overview, Jobs (+detail, with filters, sortable column headers and
-tailored-CV panel), Applications
-(+detail), Companies (+detail), People (+detail), Campaigns (+detail), Runs
-(+detail), Settings, Job hunt.
+Pages: Overview, Approvals, Jobs (+detail with manual URL intake,
+qualification explanation, provenance, lifecycle and repost badge),
+Applications (+detail, approval decision panel), Schedules (+watchlist),
+Providers, Analytics, Companies (+detail), People (+detail), Campaigns
+(+detail), Runs (+detail with execution logs and audit events), Settings
+(profile eligibility facts, re-score, automation policy/kill switch), Job hunt.
+
+## Job platform POC (qualification v2, approval queue, schedules)
+
+The POC turns the job side of LeadForge into a verified pipeline ending at a
+human approval queue. **No outbound submission, email, message or autopilot
+execution path exists.** The only side effect of approval is a locked human
+decision plus manual-handoff metadata.
+
+### Discovery and extraction
+
+- ATS adapters: Greenhouse, Lever, Ashby, Pinpoint plus Workable,
+  SmartRecruiters, Teamtailor, Recruitee and BambooHR. Greenhouse/Lever/Ashby
+  records carry descriptions, apply URLs and posted dates where the source
+  publishes them; missing fields stay `None`.
+- Workday and Oracle are URL-detection-only; they are handled through manual
+  URL intake (`POST /api/jobs/intake`), which also supports any public job page
+  or job-board URL.
+- Generic schema.org `JobPosting` JSON-LD parser and RSS/Atom/JSON feed adapter
+  (`app/providers/jobs_feeds.py`). Manual intake and feeds share the canonical
+  `ingest_job_record` path and its dedupe rules; every fetch hop passes the
+  public-URL guard and respects `robots.txt` when enabled.
+- Identification: `job_openings.fingerprint` = company + normalised title +
+  city; `content_hash` covers structured fields and description; reposts link
+  to a prior closed/expired posting with the same fingerprint within 180 days.
+  Missing-field placeholders are never guessed.
+- Lifecycle: append-only `job_lifecycle_events` (`seen`, `verified`, `closed`,
+  `reopened`, `reposted`, `expired`, `manual_intake`). Absence from a fully
+  successful feed/ATS poll increments `job_sources.missing_polls`; the source
+  becomes `missing` and the canonical job closes only after the threshold and
+  only when no other active source remains. Incomplete/failed polls never age
+  or close jobs. A 404/410 marks the source `gone` and closes the job if nothing
+  else is active. Routine unchanged polls update timestamps without flooding
+  events.
+- Per-field provenance is append-only in `job_field_evidence`; every
+  non-empty canonical field from a source is recorded with source URL,
+  extractor, confidence and timestamp. Descriptions under 200 chars are flagged
+  `description_insufficient`; backfill only fills/extends a description and
+  records field evidence.
+
+### Scheduling and reliability
+
+- Default Asia/Dubai schedules: `Job discovery` every 3 hours (anchored
+  00:00), `Priority company poll` hourly (company watchlist), `Expired cleanup`
+  daily at 02:00. Recurrences support anchored/rolling intervals (5–1440 min)
+  and daily `HH:MM`.
+- Slots are stored in UTC and runs carry `(schedule_id, scheduled_for)` with a
+  unique constraint; `schedule_due_runs` never fires a schedule that already
+  has a pending/running run, skips missed slots without a catch-up storm and is
+  idempotent on re-run. Pause/resume/edit and manual `run-now` are supported.
+- `provider_state` stores per-provider success/failure streaks; three
+  consecutive failures open a 15-minute circuit breaker queued by discovery.
+  Blocked boards (robots/errors) are reported in scheduled-discovery task stats
+  and surfaced on `/providers`.
+- `automation_policy` holds the default-approval mode, caps, autopilot flag
+  (off), timezone and global `emergency_stop`. While stopped, automated stages
+  and schedule run creation are refused. Every policy/stop/resume change is
+  audited.
+
+### Qualification v2
+
+`app/services/qualification.py` is deterministic:
+
+1. A mandatory nine-rule eligibility gate produces `pass`/`fail`/`needs_review`
+   per rule with the profile fact and a quoted posting evidence snippet:
+   `posting_open_and_fresh`, `work_authorization`, `sponsorship`,
+   `clearance_licenses`, `mandatory_language`, `location_work_mode`,
+   `authorization_recorded`, `not_already_applied`, `policy_signals`. Any
+   `fail` makes the match `ineligible`; otherwise any `needs_review` makes it
+   `needs_review`; else `eligible`. The LLM can never change these rules.
+2. Weighted scoring: skills 30, experience 25, seniority 15, role relevance
+   15, location 10, compensation 5. Missing-data components are not
+   applicable and remaining weights renormalise to 100. Thin descriptions
+   (< 200 chars) apply an 8% skills discount and low-confidence note.
+3. A structured `explanation` is persisted on `job_matches` with version,
+   score, threshold, eligibility rules, components/contributions, hard
+   blockers, skip reason, description quality, recommended CV and legacy
+   score. `SCORING_VERSION = weighted-v2`; the legacy breakdown keys remain for
+   compatibility. `POST /api/candidate-profiles/{id}/rescore` re-scores active
+   jobs and queues qualifying matches. Missing profile facts stay missing and
+   surface as `needs_review`; they are never inferred from name or CV.
+
+### Approval queue and locks
+
+- Approval workflow state lives in `job_applications.approval_status`
+  (`qualified → awaiting_approval → approved|rejected|needs_info`), separate
+  from the 12 legacy `ApplicationStatus` values. One `job_applications` row per
+  canonical job (`job_id` unique).
+- Queue rows are created/advanced only by the explicit scoring-with-queue path
+  (stage scoring, re-score API, `persist_job_match(queue_approval=True)`), never
+  by plain `/api/jobs/{id}/score` or `persist_job_match` defaults.
+- `approved`/`rejected` set `decision_locked`; further decisions and automated
+  re-scoring cannot overwrite them. Approval requires an active open job, a
+  stored match that passed threshold, non-ineligible eligibility and no hard
+  blockers; blocked attempts persist `blocked_reason` without changing state.
+  Approval sets `manual_handoff_reason`, `submission_fingerprint`, legacy
+  `ready_to_apply`, appends `application_events` (created, queued, legacy
+  status change, decision) and `audit_events`. Reject/skip and needs-info use
+  the same append-only history. Rejecting also moves the legacy tracker to
+  `not_relevant` where allowed.
+- History tables `application_events`, `audit_events`, `job_field_evidence`
+  and `job_lifecycle_events` are append-only at the ORM layer (update/delete
+  raise); audit payloads are redacted for secret-like keys and bearer tokens.
+
+### Analytics
+
+`poc_summary` computes read-only SQL metrics for the dashboard: active/total
+jobs and description coverage, qualification counts (qualified = passed
+threshold AND eligible; needs-review counted separately), skip-reason counts
+and categories, approval states and decisions, discovery-run counters
+(including duplicates prevented from task/run stats), time-to-qualify/decision
+samples, provider states and 24h/all-time spend. Definitions match
+`docs/JOB_PLATFORM_AUDIT.md` §12.
+
+## Autopilot and application engine (Phases 2-4)
+
+The full pipeline now extends from the approval queue to controlled automated
+submission and email/outreach, with safety gates as the default posture.
+
+### Answer bank and packages
+
+- `answer_bank` stores approved reusable form answers. Sensitive keys (work
+  authorization, sponsorship, salary expectation, nationality, DOB, gender,
+  disability, veteran, criminal record, driving licence) are AES-256-GCM
+  encrypted (`<nonce>:<ciphertext>` with profile/key AAD) and never returned in
+  plaintext. Changing a value increments the version and resets approval;
+  re-saving an unchanged sensitive value keeps its ciphertext and approval.
+- `application_packages` is a versioned, hash-bound snapshot per application:
+  selected CV (`candidate_cvs`, optionally with an existing generated `job_cvs`
+  PDF), deterministic cover letter/introduction/recruiter message generated
+  only from profile/CV/job facts, answers snapshot (sensitive values excluded;
+  answer-bank id + version recorded), structured `fact_check` (numbers,
+  skills subset, no new contact details), `content_hash`, status
+  `draft/approved/rejected/superseded`, approval actor/time.
+- `application_questions` records deterministic question extraction: standard
+  identity/authorization/notice fields plus posting-detected questions
+  (salary, location, LinkedIn/GitHub/portfolio, years, relocation, languages,
+  cover-letter prompt, sensitive fields). Matching uses canonical field keys
+  then keyword overlap; unknown required questions stay `needs_answer` and
+  block submission.
+- Editing creates a new package version, supersedes prior versions and clears
+  `approved_package_id`; approval recomputes/validates the hash and binds the
+  exact version. Package API never returns decrypted sensitive answers.
+
+### Submission engine and channels
+
+- `app/services/submission.py` implements one gate evaluator and attempt
+  machine. Approval mode requires an approved application + approved package
+  bound to the current hash; autopilot mode requires the full truth table from
+  `evaluate_autopilot_gates` plus email/playwright policy flags. Gate snapshot
+  is audited before and after any attempt.
+- `application_attempts` stores one row per transmission attempt with
+  idempotency key, request fingerprint, state
+  `started/succeeded/failed/blocked/uncertain`, error/confirmation fields.
+  `started` is committed before the outbound call. Pre-send failures
+  (`blocked`/`failed`) may retry after remediation; `started`/`uncertain`/
+  `succeeded` block duplicate transmission. `evidence_artifacts` is
+  append-only (screenshot/confirmation text/email receipt/manual attestation/
+  reconciliation) stored under `EVIDENCE_DIR`.
+- Channels (`app/channels/`):
+  - `manual` — returns instructions only; operator confirms with
+    `manual-handoff/confirm` which writes append-only attestation evidence.
+  - `email` — only an explicit application address stated in the posting
+    (never pattern-guessed); requires connected SMTP/Gmail/Microsoft/IMAP
+    account, policy `email_send_enabled`, and an existing CV attachment.
+  - `web_form` — Playwright last-resort runner with public-URL checks, host
+    allowlist (employer domain/supported ATS only; Workday/Oracle/LinkedIn/
+    Indeed/Glassdoor/Bayt refused), no login/CAPTCHA bypass, unknown required
+    field stops before submit, screenshots + confirmation text captured,
+    ambiguous post-click outcomes classified `submission_uncertain`.
+- Reconciliation (`stage_reconcile_submissions` every 15 min + manual API):
+  stale `started` attempts become `uncertain`; inbound confirmation emails can
+  resolve uncertain applications to `submitted`; operators can resolve to
+  submitted with confirmation evidence or retry only with positive evidence
+  nothing was received. No automatic blind retry exists.
+- `stage_autopilot_submissions` runs every 30 min and is a no-op unless
+  `automation_policy.autopilot_enabled` is true and a profile is in
+  `autopilot` mode; caps are rolling 24h per profile and 3 per company per day
+  with domain pacing.
+
+### Email, outreach and interviews
+
+- `providers/email_connectors.py` supports Gmail API (OAuth refresh/send),
+  Microsoft Graph (OAuth refresh/send) and IMAP/SMTP fallback. Sync stores
+  sanitized text (no raw HTML rendering), computes content hashes, flags
+  prompt-injection-like text as untrusted metadata, threads by provider thread
+  id, links to applications deterministically only when unambiguous, and
+  classifies with word-boundary rules into confirmation/recruiter reply/
+  interview invitation/assessment request/rejection/offer/information
+  request/other.
+- Human classification overrides are locked (`overridden`); later automation
+  suggestions never overwrite them. Confirmation emails add submitted evidence
+  and can resolve uncertain submissions; rejection/offer/interview/assessment
+  outcomes never auto-accept or auto-reject—interview invitations create
+  unconfirmed suggested rows, and reply drafts require explicit approval.
+- Reply drafts (`email_reply_drafts`) and outreach drafts
+  (`application_contacts` with `approved_by`/content hash) are fact-gated and
+  approval-gated; `email_send_enabled` plus suppression/exportable-email
+  checks are enforced at send. Outreach is capped at two contacts per company
+  per 30 days and skips agency recruiters by default.
+- `interviews` supports manual/suggested rows, Asia/Dubai display and ICS
+  export. `daily_summaries` stores generated daily metrics/markdown.
+
+### Credentials, scopes and operations
+
+- `secrets` stores AES-256-GCM encrypted credentials (master key from
+  `SECRET_KEY` or local `.artifacts/secrets.key` generated mode 0600);
+  API/list payloads are metadata only. `api_keys` stores SHA-256 hashes,
+  prefixes and scopes; bootstrap env `ADMIN_API_KEY` has `*`; local dev mode
+  (empty env key) is unrestricted; scoped endpoints enforce
+  `applications:submit`, `applications:approve`, `email:send`,
+  `settings:write`, `secrets:manage`, `api_keys:manage`, `jobs:write`.
+- Default schedules now also include autopilot (30m), reconcile (15m),
+  email sync (30m) and daily summary (08:00 Asia/Dubai). All remain
+  pausable/editable and halt under the global emergency stop.
 
 ## MCP
 

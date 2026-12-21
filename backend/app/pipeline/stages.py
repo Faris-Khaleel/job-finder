@@ -47,7 +47,7 @@ from app.pipeline.context import ProviderBundle
 from app.providers.base import DiscoveredPerson, ScrapedPage
 from app.providers.discovery import DiscoveryCriteria, SearchEngineCompanyDiscovery
 from app.providers.email import is_role_email
-from app.providers.jobs import department_for_job, parse_jobs_from_careers_page
+from app.providers.jobs import parse_jobs_from_careers_page
 from app.providers.people import profile_mentions_company
 from app.services.dedupe import (
     add_evidence,
@@ -592,49 +592,51 @@ def stage_discover_jobs(db: Session, providers: ProviderBundle, task) -> StageRe
         # identify which ATS supplied them (for reporting)
         stats["ats"] = jobs[0].source
 
-    existing_urls = set(
-        db.scalars(select(JobOpening.url).where(JobOpening.company_id == company.id)).all()
-    )
+    from app.services.job_lifecycle import close_job
+    from app.services.jobs import ingest_job_record
+
+    stats.update({"new": 0, "duplicates_prevented": 0, "sources_new": 0, "deactivated": 0})
+    seen_urls: set[str] = set()
+    seen_source_ids: set[Any] = set()
     for job in jobs[:500]:
         if not job.title or not job.url:
             continue
-        if job.url in existing_urls:
-            row = db.scalar(
-                select(JobOpening).where(
-                    JobOpening.company_id == company.id, JobOpening.url == job.url
-                )
-            )
-            if row:
-                row.last_seen_at = utcnow()
-                row.is_active = True
-            continue
-        db.add(
-            JobOpening(
-                company_id=company.id,
-                title=job.title[:255],
-                department=department_for_job(job.title),
-                location=(job.location or "")[:255] or None,
-                url=job.url[:1024],
-                source=job.source,
-                posted_at=job.posted_at,
-                raw=job.raw,
-            )
+        ingested = ingest_job_record(
+            db, job, company=company, now=utcnow(), actor="ats", extractor="ats:board"
         )
-        stats["new"] += 1
+        if ingested is None:
+            continue
+        seen_urls.add(ingested.source.url)
+        seen_urls.add(ingested.job.url)
+        seen_source_ids.add(ingested.source.id)
+        if ingested.created_job:
+            stats["new"] += 1
+        if ingested.created_source:
+            stats["sources_new"] += 1
+        if ingested.duplicate_prevented:
+            stats["duplicates_prevented"] += 1
     stats["jobs"] = len(jobs)
 
     if jobs and careers_page is not None and careers_page.ok:
-        seen_urls = {j.url[:1024] for j in jobs if j.url}
-        for row in db.scalars(select(JobOpening).where(JobOpening.company_id == company.id)).all():
-            if row.url not in seen_urls and row.is_active:
-                row.is_active = False
-        stats["deactivated"] = sum(
-            1
-            for row in db.scalars(
-                select(JobOpening).where(JobOpening.company_id == company.id)
-            ).all()
-            if not row.is_active
-        )
+        rows = db.scalars(select(JobOpening).where(JobOpening.company_id == company.id)).all()
+        for row in rows:
+            if row.url in seen_urls or not row.is_active:
+                continue
+            other_live = any(
+                source.is_active and source.id not in seen_source_ids for source in row.sources
+            )
+            if other_live:
+                continue
+            if close_job(
+                db,
+                row,
+                "absent from refreshed company careers/ATS listing",
+                status="closed",
+                actor="ats",
+                now=utcnow(),
+                deactivate_sources=True,
+            ):
+                stats["deactivated"] += 1
 
     if jobs:
         signal_url = careers_page.final_url if careers_page else None
@@ -1472,6 +1474,7 @@ def stage_score_jobs(db: Session, providers: ProviderBundle, task) -> StageResul
             limit=limit,
             threshold=threshold,
             settings=settings,
+            queue_approval=True,
         )
         for key in totals:
             totals[key] += int(result.get(key, 0) or 0)
@@ -1557,15 +1560,450 @@ def stage_tailor_cvs(db: Session, providers: ProviderBundle, task) -> StageResul
     return StageResult(stats=dict(outcome["stats"]))
 
 
+def _aware_dt(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def _feed_entries(db: Session, payload: dict[str, Any]) -> list[dict[str, Any]]:
+    from app.services.job_intake import feeds_from_config
+
+    raw = payload.get("feeds")
+    if isinstance(raw, list):
+        return feeds_from_config({"feeds": raw})
+    if payload.get("feed_urls"):
+        return feeds_from_config({"feeds": payload["feed_urls"]})
+    row = db.get(AppSetting, "job_feeds")
+    value = row.value if row else None
+    if isinstance(value, list):
+        return feeds_from_config({"feeds": value})
+    if isinstance(value, dict):
+        return feeds_from_config(value)
+    return []
+
+
+def _scheduled_company_ids(db: Session, limit: int) -> list[Any]:
+    from app.models import JobOpening
+
+    active_company_ids = select(JobOpening.company_id).where(JobOpening.is_active.is_(True))
+    stmt = (
+        select(Company.id)
+        .where((Company.careers_url.is_not(None)) | (Company.id.in_(active_company_ids)))
+        .order_by(Company.updated_at.desc())
+        .limit(max(0, limit))
+    )
+    return list(db.scalars(stmt).all())
+
+
+def stage_scheduled_discovery(db: Session, providers: ProviderBundle, task) -> StageResult:
+    """Three-hourly discovery: JobSpy, ATS/careers polling, feeds and backfill."""
+    from types import SimpleNamespace
+
+    from app.config import get_settings
+    from app.services.automation_policy import automation_halted
+    from app.services.job_discovery import discover_jobs_with_provider
+    from app.services.job_intake import backfill_descriptions, poll_configured_feeds
+    from app.services.provider_state import (
+        is_circuit_open,
+        record_provider_failure,
+        record_provider_success,
+    )
+
+    if automation_halted(db):
+        return StageResult(stats={"halted": True}, note="halted by global emergency stop")
+    payload = dict(task.payload or {})
+    settings = getattr(providers, "settings", None) or get_settings()
+    now = utcnow()
+    stats: dict[str, Any] = {
+        "companies_polled": 0,
+        "companies_failed": 0,
+        "jobs_seen": 0,
+        "jobs_new": 0,
+        "jobs_merged": 0,
+        "duplicates_prevented": 0,
+        "jobs_closed": 0,
+        "feeds": 0,
+        "feeds_ok": 0,
+        "feeds_failed": 0,
+        "backfill": {},
+    }
+    errors: list[str] = []
+
+    # 1. Job-board discovery (JobSpy/Bayt). Provider state and circuit breaker
+    # live in discover_jobs_with_provider.
+    if payload.get("job_search", True):
+        job_search = getattr(providers, "job_search", None)
+        if job_search is None:
+            stats["job_search"] = "not_configured"
+        else:
+            outcome = discover_jobs_with_provider(
+                db,
+                job_search,
+                campaign=None,
+                overrides=payload,
+                now=now,
+                settings=settings,
+            )
+            stats["job_search_queries"] = int(outcome.stats.get("queries", 0) or 0)
+            for key in ("jobs_new", "jobs_merged", "duplicates_prevented"):
+                stats[key] += int(outcome.stats.get(key, 0) or 0)
+            if outcome.blocked:
+                stats["blocked_boards"] = sorted(outcome.blocked)
+            if outcome.errors:
+                stats["job_search_errors"] = len(outcome.errors)
+                errors.extend(
+                    f"job_search: {value}"[:300] for value in list(outcome.errors.values())[:10]
+                )
+            if outcome.note:
+                stats["job_search_note"] = outcome.note
+
+    # 2. Company ATS / careers polling.
+    if payload.get("ats", True) and not automation_halted(db):
+        if is_circuit_open(db, "ats", now=now):
+            stats["ats_circuit_open"] = True
+        else:
+            limit = int(payload.get("max_companies") or 40)
+            company_ids = _scheduled_company_ids(db, limit)
+            for company_id in company_ids:
+                if automation_halted(db):
+                    break
+                company = db.get(Company, company_id)
+                if company is None:
+                    continue
+                stats["companies_polled"] += 1
+                try:
+                    sub = stage_discover_jobs(db, providers, SimpleNamespace(company_id=company.id))
+                except Exception as exc:
+                    stats["companies_failed"] += 1
+                    errors.append(f"{company.name}: {type(exc).__name__}: {exc}"[:300])
+                    record_provider_failure(db, "ats", f"{company.name}: {exc}", now=now)
+                    continue
+                record_provider_success(db, "ats", now=now)
+                stats["jobs_seen"] += int(sub.stats.get("jobs", 0) or 0)
+                stats["jobs_new"] += int(sub.stats.get("new", 0) or 0)
+                stats["duplicates_prevented"] += int(sub.stats.get("duplicates_prevented", 0) or 0)
+                stats["jobs_closed"] += int(sub.stats.get("deactivated", 0) or 0)
+                if int(sub.stats.get("jobs", 0) or 0):
+                    # Discovered jobs counted as merged when not new; approximate
+                    # via source totals for reporting.
+                    stats["jobs_merged"] += max(
+                        0,
+                        int(sub.stats.get("jobs", 0) or 0) - int(sub.stats.get("new", 0) or 0),
+                    )
+
+    # 3. Configured RSS/Atom/JSON feeds.
+    if payload.get("feeds", True) and not automation_halted(db):
+        feeds = _feed_entries(db, payload)
+        fetcher = getattr(providers, "feed_fetcher", None)
+        feed_result = poll_configured_feeds(db, feeds, fetcher=fetcher, now=now)
+        for key in (
+            "feeds",
+            "feeds_ok",
+            "feeds_failed",
+            "jobs_new",
+            "jobs_merged",
+            "duplicates_prevented",
+            "sources_missing",
+            "jobs_closed",
+        ):
+            stats[key] = int(stats.get(key, 0) or 0) + int(feed_result.get(key, 0) or 0)
+        for entry in feed_result.get("errors", []) or []:
+            errors.append(f"feed {entry.get('url')}: {entry.get('error')}"[:300])
+        if stats["feeds"]:
+            if stats["feeds_ok"]:
+                record_provider_success(db, "feed", now=now)
+            elif stats["feeds_failed"]:
+                record_provider_failure(db, "feed", "all configured feeds failed", now=now)
+
+    # 4. Bounded description backfill for thin postings.
+    if payload.get("backfill_descriptions", True) and not automation_halted(db):
+        backfill = backfill_descriptions(
+            db,
+            limit=int(payload.get("max_backfill") or 25),
+            fetcher=getattr(providers, "detail_fetcher", None),
+            now=now,
+        )
+        stats["backfill"] = backfill
+        stats["backfill_updated"] = int(backfill.get("updated", 0) or 0)
+
+    if errors:
+        stats["errors"] = errors[:20]
+
+    next_tasks: list[dict[str, Any]] = []
+    discovered = stats["jobs_new"] + stats["jobs_merged"]
+    if not automation_halted(db) and (
+        discovered or int(stats.get("backfill", {}).get("updated", 0) or 0)
+    ):
+        score_payload: dict[str, Any] = {}
+        if payload.get("profile_id"):
+            score_payload["profile_id"] = str(payload["profile_id"])
+        next_tasks.append({"stage": "score_jobs", "payload": score_payload})
+    return StageResult(stats=stats, next_tasks=next_tasks)
+
+
+def stage_watchlist_discovery(db: Session, providers: ProviderBundle, task) -> StageResult:
+    """Hourly polling for priority companies with per-row interval enforcement."""
+    from types import SimpleNamespace
+
+    from app.services.automation_policy import automation_halted
+
+    if automation_halted(db):
+        return StageResult(stats={"halted": True}, note="halted by global emergency stop")
+    payload = dict(task.payload or {})
+    limit = int(payload.get("max_companies") or 50)
+    now = utcnow()
+    stats: dict[str, Any] = {
+        "watchlist": 0,
+        "due": 0,
+        "checked": 0,
+        "skipped_interval": 0,
+        "missing_company": 0,
+        "jobs_seen": 0,
+        "jobs_new": 0,
+        "jobs_merged": 0,
+        "duplicates_prevented": 0,
+        "jobs_closed": 0,
+    }
+    errors: list[str] = []
+    from app.services.schedules import watchlist_rows
+
+    rows = [row for row in watchlist_rows(db) if row.enabled]
+    stats["watchlist"] = len(rows)
+    for row in rows[:limit]:
+        if automation_halted(db):
+            break
+        company = db.get(Company, row.company_id)
+        if company is None:
+            stats["missing_company"] += 1
+            continue
+        last = _aware_dt(row.last_checked_at)
+        interval = max(1, int(row.check_interval_minutes or 60))
+        if last is not None and now - last < timedelta(minutes=interval):
+            stats["skipped_interval"] += 1
+            continue
+        stats["due"] += 1
+        row.last_checked_at = now
+        try:
+            sub = stage_discover_jobs(db, providers, SimpleNamespace(company_id=company.id))
+        except Exception as exc:
+            errors.append(f"{company.name}: {type(exc).__name__}: {exc}"[:300])
+            continue
+        stats["checked"] += 1
+        seen = int(sub.stats.get("jobs", 0) or 0)
+        new = int(sub.stats.get("new", 0) or 0)
+        stats["jobs_seen"] += seen
+        stats["jobs_new"] += new
+        stats["jobs_merged"] += max(0, seen - new)
+        stats["duplicates_prevented"] += int(sub.stats.get("duplicates_prevented", 0) or 0)
+        stats["jobs_closed"] += int(sub.stats.get("deactivated", 0) or 0)
+    if errors:
+        stats["errors"] = errors[:20]
+    next_tasks: list[dict[str, Any]] = []
+    if not automation_halted(db) and (stats["jobs_new"] or stats["jobs_merged"]):
+        score_payload: dict[str, Any] = {}
+        if payload.get("profile_id"):
+            score_payload["profile_id"] = str(payload["profile_id"])
+        next_tasks.append({"stage": "score_jobs", "payload": score_payload})
+    return StageResult(stats=stats, next_tasks=next_tasks)
+
+
 def stage_expire_jobs(db: Session, providers: ProviderBundle, task) -> StageResult:
     from app.services.applications import expire_applications_for_inactive_jobs
+    from app.services.audit import record_audit
     from app.services.jobs import expire_stale_jobs
 
     payload = dict(task.payload or {})
     freshness = payload.get("freshness_days")
     stats = expire_stale_jobs(db, freshness_days=int(freshness) if freshness is not None else None)
     stats["expired_applications"] = expire_applications_for_inactive_jobs(db)
+    record_audit(
+        db,
+        action="jobs.expiry_run",
+        entity_type="schedule",
+        actor_type="automation",
+        actor_id="system",
+        payload=stats,
+    )
     return StageResult(stats=stats)
+
+
+def stage_autopilot_submissions(db: Session, providers: ProviderBundle, task) -> StageResult:
+    """Policy-gated autopilot processing for profiles in ``autopilot`` mode.
+
+    Every application must pass the full truth table before any channel is
+    called. When the global autopilot flag is off this stage is a no-op.
+    """
+    from app.models import CandidateProfile, JobApplication
+    from app.services.audit import record_audit
+    from app.services.automation_policy import automation_halted, get_policy
+    from app.services.submission import submit_application
+
+    if automation_halted(db):
+        return StageResult(stats={"halted": True}, note="halted by global emergency stop")
+    policy = get_policy(db)
+    payload = dict(task.payload or {})
+    stats: dict[str, Any] = {
+        "autopilot_enabled": bool(policy.autopilot_enabled),
+        "profiles": 0,
+        "considered": 0,
+        "submitted": 0,
+        "blocked": 0,
+        "manual_handoff": 0,
+        "uncertain": 0,
+    }
+    if not policy.autopilot_enabled:
+        return StageResult(stats=stats, note="autopilot disabled by policy")
+    stmt = select(CandidateProfile).where(
+        CandidateProfile.is_active.is_(True),
+        CandidateProfile.application_mode == "autopilot",
+    )
+    if payload.get("profile_id"):
+        stmt = stmt.where(CandidateProfile.id == payload["profile_id"])
+    profiles = list(db.scalars(stmt).all())
+    stats["profiles"] = len(profiles)
+    limit = int(payload.get("limit") or 10)
+    blocked_samples: list[dict[str, Any]] = []
+    for profile in profiles:
+        if automation_halted(db):
+            break
+        apps = list(
+            db.scalars(
+                select(JobApplication)
+                .where(JobApplication.profile_id == profile.id)
+                .where(JobApplication.approval_status.in_(["awaiting_approval", "approved"]))
+                .where(JobApplication.submission_status.in_(["none", "ready", "failed"]))
+                .order_by(JobApplication.updated_at.asc())
+                .limit(limit)
+            ).all()
+        )
+        for application in apps:
+            if automation_halted(db):
+                break
+            if stats["considered"] >= limit * max(1, len(profiles)):
+                break
+            stats["considered"] += 1
+            result = submit_application(
+                db,
+                application,
+                actor_id="autopilot",
+                actor_type="automation",
+                mode="autopilot",
+            )
+            if result.state == "succeeded":
+                stats["submitted"] += 1
+            elif result.state == "manual_handoff":
+                stats["manual_handoff"] += 1
+            elif result.state == "uncertain":
+                stats["uncertain"] += 1
+            elif result.state == "blocked":
+                stats["blocked"] += 1
+                if len(blocked_samples) < 10:
+                    blocked_samples.append(
+                        {
+                            "application_id": str(application.id),
+                            "job_id": str(application.job_id),
+                            "failed_gates": result.gates.failed_gates if result.gates else [],
+                            "blockers": result.gates.blockers if result.gates else [],
+                        }
+                    )
+            else:
+                stats["blocked"] += 1
+            db.flush()
+    if blocked_samples:
+        stats["blocked_samples"] = blocked_samples
+    record_audit(
+        db,
+        action="autopilot.run",
+        entity_type="schedule",
+        actor_type="automation",
+        actor_id="autopilot",
+        payload={"stats": stats, "profile_id": payload.get("profile_id")},
+    )
+    return StageResult(stats=stats)
+
+
+def stage_reconcile_submissions(db: Session, providers: ProviderBundle, task) -> StageResult:
+    from app.services.audit import record_audit
+    from app.services.automation_policy import automation_halted
+    from app.services.submission import reconcile_pending_submissions
+
+    if automation_halted(db):
+        return StageResult(stats={"halted": True}, note="halted by global emergency stop")
+    stats = reconcile_pending_submissions(db, now=utcnow(), actor_id="reconcile")
+    record_audit(
+        db,
+        action="applications.reconcile_run",
+        entity_type="schedule",
+        actor_type="automation",
+        actor_id="reconcile",
+        payload=stats,
+    )
+    return StageResult(stats=stats)
+
+
+def stage_email_sync(db: Session, providers: ProviderBundle, task) -> StageResult:
+    from app.models import EmailAccount
+    from app.services.automation_policy import automation_halted
+    from app.services.email_platform import sync_account
+
+    if automation_halted(db):
+        return StageResult(stats={"halted": True}, note="halted by global emergency stop")
+    payload = dict(task.payload or {})
+    stmt = select(EmailAccount).where(EmailAccount.enabled.is_(True))
+    if payload.get("account_id"):
+        stmt = stmt.where(EmailAccount.id == payload["account_id"])
+    accounts = list(db.scalars(stmt).all())
+    stats: dict[str, Any] = {
+        "accounts": len(accounts),
+        "messages_new": 0,
+        "linked": 0,
+        "confirmations": 0,
+        "interviews_suggested": 0,
+        "errors": [],
+    }
+    for account in accounts:
+        if automation_halted(db):
+            break
+        outcome = sync_account(
+            db,
+            account,
+            connector=getattr(providers, "email_connector", None),
+            http_factory=getattr(providers, "http_factory", None),
+            imap_factory=getattr(providers, "imap_factory", None),
+            now=utcnow(),
+        )
+        for key in ("messages_new", "linked", "confirmations", "interviews_suggested"):
+            stats[key] += int(outcome.get(key, 0) or 0)
+        if outcome.get("error"):
+            stats["errors"].append({"account_id": str(account.id), "error": outcome["error"]})
+    return StageResult(stats=stats)
+
+
+def stage_daily_summary(db: Session, providers: ProviderBundle, task) -> StageResult:
+    from app.services.audit import record_audit
+    from app.services.email_platform import build_daily_summary
+
+    payload = dict(task.payload or {})
+    result = build_daily_summary(db, summary_date=payload.get("summary_date"))
+    record_audit(
+        db,
+        action="daily_summary.generated",
+        entity_type="daily_summary",
+        entity_id=result["summary_date"],
+        actor_type="automation",
+        actor_id="daily_summary",
+        payload={"summary_date": result["summary_date"]},
+    )
+    return StageResult(
+        stats={
+            "summary_date": result["summary_date"],
+            "awaiting_approval": result["payload"]["awaiting_approval"],
+            "submitted": result["payload"]["submitted"],
+            "submission_uncertain": result["payload"]["submission_uncertain"],
+            "needs_reply_threads": result["payload"]["needs_reply_threads"],
+        }
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1577,6 +2015,12 @@ STAGES: dict[str, Callable[[Session, ProviderBundle, Any], StageResult]] = {
     "enrich_company": stage_enrich_company,
     "discover_jobs": stage_discover_jobs,
     "discover_job_listings": stage_discover_job_listings,
+    "scheduled_discovery": stage_scheduled_discovery,
+    "watchlist_discovery": stage_watchlist_discovery,
+    "autopilot_submissions": stage_autopilot_submissions,
+    "reconcile_submissions": stage_reconcile_submissions,
+    "email_sync": stage_email_sync,
+    "daily_summary": stage_daily_summary,
     "score_jobs": stage_score_jobs,
     "score_job_contacts": stage_score_job_contacts,
     "tailor_cvs": stage_tailor_cvs,

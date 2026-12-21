@@ -38,6 +38,29 @@ label an inferred address as verified.
   matching/missing skills, disqualifiers, reasons and recommended CV; job-level
   contact ranking; 12-status application tracker with append-only history,
   follow-ups and duplicate-outreach prevention. Nothing is sent or auto-submitted.
+- **Job platform POC (verified pipeline to the approval queue)** — mandatory
+  nine-rule eligibility gate with posting evidence, weighted-v2 scoring (skills
+  30 / experience 25 / seniority 15 / role relevance 15 / location 10 /
+  compensation 5) with missing-data renormalisation, structured explanations,
+  immutable approval queue and human-decision locks, Asia/Dubai schedules with
+  pause/resume/run-now, priority company watchlist, per-provider circuit
+  breakers, duplicate prevention, closed/repost lifecycle, field provenance,
+  manual URL intake with JSON-LD parsing, RSS/JSON feeds, and the new Workable,
+  SmartRecruiters, Teamtailor, Recruitee and BambooHR adapters. Approve only
+  records a manual handoff; there is still no submission or message-sending path.
+- **Autopilot & application engine (full automation, policy gated)** — answer bank
+  with encrypted sensitive answers and explicit approval, CV variant approval for
+  autopilot, fact-gated application packages (cover letter, intro, recruiter
+  message, form-answer snapshot, content hash binding), approval-mode and
+  autopilot submission through email (SMTP/Gmail/Microsoft Graph/IMAP), safe
+  Playwright form runner (employer/ATS allowlist; no CAPTCHA/login bypass;
+  Workday/Oracle manual handoff), append-only attempts/evidence artifacts,
+  `submission_uncertain` + reconciliation, email sync + deterministic
+  classification + reply drafts and recruiter outreach drafts (all
+  approval-gated and audited), interviews + ICS calendar, scoped API keys,
+  AES-256-GCM secret store, daily summaries and an emergency stop. Autopilot
+  stays off by default and requires the full truth-table of gates before any
+  outbound action.
 - **Tailored CVs** — per-job, job-description-specific PDF CVs rendered from the
   candidate's base CV Markdown. Deterministic reordering/emphasis only, a strict
   fact gate (no invented skills, numbers, bullets or headings), honest
@@ -151,12 +174,21 @@ Everything is in the dashboard at <http://localhost:3000>:
 | Page | What you do there |
 | --- | --- |
 | `/` Overview | Counts, review load, provider status, recent runs |
+| `/approvals` | Human approval queue: filters, eligibility gate evidence, score components, recommended CV, approve / reject / needs-info with locked decisions |
+| `/schedules` | Asia/Dubai schedules (next/last run), pause/resume, run-now, run history, priority company watchlist |
+| `/providers` | Health, failure streaks, circuit breakers, blocked boards, supported ATS, manual-intake-only ATS (Workday/Oracle), spend |
+| `/analytics` | POC summary: active/qualified/needs-review jobs, duplicates prevented, skip reasons, approval decisions, time-to-qualify |
+| `/jobs` | Add a public job URL (manual intake), filter/sort jobs; job detail shows qualification explanation, lifecycle, provenance and repost badge |
+| `/applications` | Application tracker and history; detail page has package builder/editor, hash-bound approval, submit/reconcile/manual-handoff controls, attempts/evidence and approval-gated outreach drafts |
+| `/answer-bank` | Approved reusable answers; sensitive values encrypted and masked; version/approval tracked |
+| `/emails` | Connected email accounts, parsed threads, deterministic classifications (human override locked), reply drafts with fact-gate approval before send |
+| `/interviews` | Confirmed and suggested interviews in Asia/Dubai, confirm/complete controls and ICS export |
 | `/companies` | Add or discover companies; open one for jobs, evidence and refresh runs |
 | `/people` | Filter contacts; open a person to read evidence, Approve/Reject, Suppress, or save notes |
 | `/campaigns` | Create CV-tuned campaigns; open one to Run discovery and Export approved |
-| `/runs` | Watch stage progress, failed tasks, cancel a run |
+| `/runs` | Watch stage progress, failed tasks, cancel a run; execution logs and append-only audit events |
 | `/job-hunt` | Your private Firecrawl job-hunt report: fits, people, activity, drafts |
-| `/settings` | Scoring weights, thresholds, retention, suppression list |
+| `/settings` | Profile eligibility facts and preferences, CV variant autopilot approval, re-score active jobs, automation policy and global emergency stop, secrets and scoped API keys, scoring weights, retention, suppression list |
 
 The sidebar theme control switches between dark and light mode. The choice is
 stored in the browser; with no saved choice, the dashboard follows the system
@@ -203,17 +235,20 @@ leadforge purge [--dry-run] [--days N]
 leadforge status
 leadforge import-cv --profile <uuid> --path cv.md [--name "..."]
 leadforge tailor-cvs [--campaign <uuid>] [--profile <uuid>] [--min-score 50] [--limit N] [--force]
+leadforge backfill-job-metadata          # fill derived hashes for pre-POC job rows
 ```
 
 The worker also runs maintenance on each tick (`WORKER_MAINTENANCE_SECONDS`,
 default 60 s): stale-task reclaim, the campaign scheduler for active
-campaigns with a non-manual `discovery_frequency`, and the retention purge.
+campaigns with a non-manual `discovery_frequency`, default Asia/Dubai platform
+schedules (`Job discovery` every 3h, `Priority company poll` hourly, `Expired
+cleanup` daily at 02:00), due platform runs, and the retention purge.
 
 ## API
 
 Base URL `/api`. All routes except `/api/health` require `X-API-Key` when
 `ADMIN_API_KEY` is configured, and are rate-limited per caller
-(`API_RATE_LIMIT_PER_MINUTE`, default 120; `429` with `Retry-After`).
+(`API_RATE_LIMIT_PER_MINUTE`, default 600; `429` with `Retry-After`).
 `GET /metrics` exposes Prometheus text counts (no personal data).
 
 Highlights:
@@ -227,6 +262,21 @@ GET  /api/people?company_id=...&department=quality_assurance&min_score=60
 POST /api/people/{id}/review      {"decision": "approve" | "reject"}
 POST /api/people/{id}/suppress
 POST /api/jobs/{id}/score
+POST /api/jobs/intake             {"url": "https://...", "company_name": "..."}
+POST /api/candidate-profiles/{id}/rescore
+GET  /api/approvals?state=awaiting_approval&eligibility=eligible&sort=score
+PATCH /api/applications/{id}      {"decision": "approved", "decision_reason": "..."}
+POST /api/applications/{id}/package        generate/edit/approve package
+POST /api/applications/{id}/submit         policy-gated submission / manual handoff
+POST /api/applications/{id}/manual-handoff/confirm
+POST /api/applications/{id}/reconcile
+GET/POST /api/answer-bank                  approved form answers (sensitive encrypted)
+GET  /api/schedules               POST /api/schedules/{id}/run-now
+GET  /api/automation-policy       POST /api/automation/emergency-stop
+GET  /api/providers/health        GET /api/analytics/poc-summary
+GET  /api/emails                  POST /api/email/accounts/connect
+GET/POST /api/interviews          GET /api/interviews/{id}.ics
+GET  /api/secrets                 GET/POST /api/api-keys
 POST /api/jobs/{id}/tailored-cv   {"profile_id": "...", "force": false}
 GET  /api/job-cvs/{id}/pdf
 POST /api/runs                    {"campaign_id": "..."} 
@@ -234,7 +284,7 @@ POST /api/runs/{id}/cancel
 GET  /api/export/approved?format=csv
 ```
 
-The full contract, including the approved-only export shape, is in
+The full contract, including the approved-only export shape and autopilot/email endpoints, is in
 [docs/API.md](docs/API.md).
 
 ## MCP server
@@ -277,7 +327,7 @@ docker-compose.yml
 ```bash
 cd backend
 .venv/bin/ruff check app tests scripts
-.venv/bin/python -m pytest -q              # 114 unit/API tests, in-memory SQLite
+.venv/bin/python -m pytest -q              # 314 unit/API tests, in-memory SQLite
 
 cd ../frontend
 npx tsc --noEmit && npm run build

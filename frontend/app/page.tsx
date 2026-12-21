@@ -53,6 +53,9 @@ export default async function OverviewPage() {
             <Link href="/people?review_status=pending" className="button secondary">
               Review queue{data.people_needs_review ? ` · ${data.people_needs_review}` : ""}
             </Link>
+            <Link href="/approvals" className="button secondary">
+              Approvals
+            </Link>
             <Link href="/jobs" className="button secondary">
               Jobs
             </Link>

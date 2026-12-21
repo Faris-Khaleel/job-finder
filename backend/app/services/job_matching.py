@@ -40,9 +40,10 @@ from app.services.normalize import (
     normalize_company_name,
     normalize_name,
 )
+from app.services.qualification import qualify_job
 from app.services.titles import classify_title, normalize_title
 
-SCORING_VERSION = "hybrid-v1"
+SCORING_VERSION = "weighted-v2"
 
 DEFAULT_WEIGHTS: dict[str, float] = {
     "title": 22.0,
@@ -910,6 +911,11 @@ class JobMatchResult:
     scoring_version: str = SCORING_VERSION
     passed_threshold: bool = False
     threshold: float = 60.0
+    eligibility_status: str = "needs_review"
+    eligibility_reasons: list[dict[str, Any]] = field(default_factory=list)
+    explanation: dict[str, Any] = field(default_factory=dict)
+    skip_reason: str | None = None
+    hard_blockers: list[str] = field(default_factory=list)
 
     @property
     def disqualified(self) -> bool:
@@ -1026,7 +1032,7 @@ def score_job_for_profile(
         "salary": (salary_score, salary_detail),
         "semantic": (semantic_score, semantic_detail),
     }
-    score, breakdown = _weighted_score(components, configured_weights)
+    legacy_score, breakdown = _weighted_score(components, configured_weights)
     breakdown["version"] = SCORING_VERSION
     breakdown["semantic"] = {
         "enabled": bool(use_semantic),
@@ -1039,6 +1045,25 @@ def score_job_for_profile(
     cv, cv_details = recommend_cv(job, profile, cvs, job_skills, profile_skill_keys)
     breakdown["recommended_cv"] = cv_details
 
+    # Qualification v2: eligibility gate (nine pass/fail/needs_review rules)
+    # plus weighted scoring (skills 30, experience 25, seniority 15, role
+    # relevance 15, location 10, compensation 5) with missing-data
+    # renormalisation. The legacy breakdown above stays in place for
+    # backward-compatible explanations while result.score is the v2 score.
+    outcome = qualify_job(
+        db,
+        job,
+        profile,
+        cvs=cvs,
+        threshold=effective_threshold,
+        now=now,
+        hard_blockers=hard_disqualifiers,
+    )
+    score = outcome.score
+    explanation = outcome.explanation
+    explanation["recommended_cv_id"] = str(cv.id) if cv is not None else None
+    explanation["legacy_score"] = legacy_score
+
     reasons: list[str] = []
     reasons.extend(f"disqualified: {item}" for item in hard_disqualifiers)
     for name in ("title", "skills", "experience", "location", "industry", "salary", "semantic"):
@@ -1047,8 +1072,12 @@ def score_job_for_profile(
             reasons.append(f"{name}: {detail}")
     if cv is not None and cv_details is not None:
         reasons.append(f"recommended CV: {cv.name} (score {cv_details['score']:.2f})")
+    if outcome.eligibility_status != "eligible":
+        reasons.append(f"eligibility: {outcome.eligibility_status}")
+    if outcome.skip_reason:
+        reasons.append(f"qualification: {outcome.skip_reason}")
 
-    passed = not hard_disqualifiers and score >= effective_threshold
+    passed = outcome.passed_threshold
     breakdown["threshold"] = effective_threshold
     breakdown["passed_threshold"] = passed
     breakdown["disqualified"] = bool(hard_disqualifiers)
@@ -1065,13 +1094,18 @@ def score_job_for_profile(
         scoring_version=SCORING_VERSION,
         passed_threshold=passed,
         threshold=effective_threshold,
+        eligibility_status=outcome.eligibility_status,
+        eligibility_reasons=outcome.eligibility_reasons,
+        explanation=explanation,
+        skip_reason=outcome.skip_reason,
+        hard_blockers=outcome.hard_blockers,
     )
 
     if (
         settings.candidate_llm_enabled
         and llm is not None
         and not result.disqualified
-        and result.score >= settings.candidate_llm_score_floor
+        and min(result.score, legacy_score) >= settings.candidate_llm_score_floor
         and getattr(llm, "enabled", lambda: False)()
     ):
         _maybe_llm_adjust(settings, llm, job, profile, result)
@@ -1141,7 +1175,26 @@ def _maybe_llm_adjust(
             0,
             f"llm: {sign}{adjustment:g} from {base_score:.1f} ({reason or 'no reason given'})",
         )
-    result.passed_threshold = not result.disqualified and result.score >= result.threshold
+    if result.explanation:
+        result.explanation["score"] = result.score
+        result.explanation["llm"] = dict(result.breakdown["llm"])
+        if result.eligibility_status == "ineligible":
+            result.passed_threshold = False
+        else:
+            result.passed_threshold = not result.disqualified and result.score >= result.threshold
+        if result.eligibility_status == "eligible" and not result.disqualified:
+            if result.score >= result.threshold:
+                if (result.explanation.get("skip_reason") or "").startswith("below_threshold"):
+                    result.explanation["skip_reason"] = None
+                    result.skip_reason = None
+            elif result.explanation.get("skip_reason") is None:
+                reason = (
+                    f"below_threshold: score {result.score:.1f} < threshold {result.threshold:.1f}"
+                )
+                result.explanation["skip_reason"] = reason
+                result.skip_reason = reason
+    else:
+        result.passed_threshold = not result.disqualified and result.score >= result.threshold
     result.breakdown["passed_threshold"] = result.passed_threshold
 
 
@@ -1152,6 +1205,7 @@ def persist_job_match(
     result: JobMatchResult,
     *,
     now: datetime | None = None,
+    queue_approval: bool = False,
 ) -> JobMatch:
     now = now or datetime.now(UTC)
     match = db.scalar(
@@ -1170,8 +1224,23 @@ def persist_job_match(
     match.scoring_version = result.scoring_version
     match.llm_used = result.llm_used
     match.scored_at = now
+    match.eligibility_status = result.eligibility_status
+    match.eligibility_reasons = result.eligibility_reasons
+    match.explanation = result.explanation
+    match.threshold = result.threshold
+    match.passed_threshold = result.passed_threshold
+    match.skip_reason = result.skip_reason
+    qualified = result.passed_threshold and result.eligibility_status == "eligible"
+    if qualified and match.qualified_at is None:
+        match.qualified_at = now
     db.flush()
     refresh_job_relevance(db, job)
+    if queue_approval:
+        # Qualified/needs-review matches enter the human approval queue. This
+        # is idempotent and never overwrites a locked human decision.
+        from app.services.approval_queue import sync_approval_for_match
+
+        sync_approval_for_match(db, match, job, profile, actor="system", now=now)
     return match
 
 
@@ -1185,10 +1254,14 @@ def refresh_job_relevance(db: Session, job: JobOpening) -> None:
     summary: dict[str, Any] = {}
     for match, profile_name in rows:
         disqualified = bool(match.disqualifiers)
+        passed = bool(match.passed_threshold)
+        if not passed and match.breakdown and match.breakdown.get("passed_threshold"):
+            passed = True
         summary[profile_name] = {
             "score": match.score,
-            "passed_threshold": bool(match.breakdown and match.breakdown.get("passed_threshold")),
+            "passed_threshold": passed,
             "disqualified": disqualified,
+            "eligibility_status": match.eligibility_status,
         }
         if not disqualified and match.score > best:
             best = match.score
@@ -1205,6 +1278,7 @@ def score_job_for_profiles(
     llm: Any | None = None,
     now: datetime | None = None,
     settings: Settings | None = None,
+    queue_approval: bool = False,
 ) -> list[JobMatch]:
     now = now or datetime.now(UTC)
     settings = settings or get_settings()
@@ -1222,7 +1296,9 @@ def score_job_for_profiles(
             now=now,
             settings=settings,
         )
-        matches.append(persist_job_match(db, job, profile, result, now=now))
+        matches.append(
+            persist_job_match(db, job, profile, result, now=now, queue_approval=queue_approval)
+        )
     return matches
 
 
@@ -1237,6 +1313,7 @@ def score_active_jobs(
     threshold: float | None = None,
     now: datetime | None = None,
     settings: Settings | None = None,
+    queue_approval: bool = False,
 ) -> dict[str, Any]:
     """Score active jobs for one profile, upserting JobMatch rows."""
     now = now or datetime.now(UTC)
@@ -1272,7 +1349,7 @@ def score_active_jobs(
             now=now,
             settings=settings,
         )
-        persist_job_match(db, job, profile, result, now=now)
+        persist_job_match(db, job, profile, result, now=now, queue_approval=queue_approval)
         scored += 1
         total += result.score
         if result.disqualified:

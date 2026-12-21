@@ -196,6 +196,9 @@ button:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
 }
 
 .nav-label {

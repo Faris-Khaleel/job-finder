@@ -103,3 +103,84 @@ class JobContactRole(enum.StrEnum):
     AGENCY_RECRUITER = "agency_recruiter"
     EMPLOYEE = "employee"
     OTHER = "other"
+
+
+class EligibilityStatus(enum.StrEnum):
+    """Outcome of the mandatory eligibility gate (never changed by an LLM)."""
+
+    ELIGIBLE = "eligible"
+    NEEDS_REVIEW = "needs_review"
+    INELIGIBLE = "ineligible"
+
+
+class RuleStatus(enum.StrEnum):
+    PASS = "pass"  # noqa: S105
+    FAIL = "fail"
+    NEEDS_REVIEW = "needs_review"
+
+
+class ApprovalStatus(enum.StrEnum):
+    """Human approval-queue state, kept separate from ApplicationStatus.
+
+    ``ApplicationStatus`` remains the operator's job-search pipeline and keeps
+    its existing 12 values. The POC approval workflow lives here so rescoring
+    and existing application tooling stay backwards compatible.
+    """
+
+    QUALIFIED = "qualified"
+    AWAITING_APPROVAL = "awaiting_approval"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    NEEDS_INFO = "needs_info"
+
+
+class JobStatus(enum.StrEnum):
+    OPEN = "open"
+    CLOSED = "closed"
+    EXPIRED = "expired"
+    UNVERIFIED = "unverified"
+
+
+class ApplicationMode(enum.StrEnum):
+    DISCOVERY = "discovery"
+    DRAFT = "draft"
+    APPROVAL = "approval"
+    AUTOPILOT = "autopilot"
+
+
+class SubmissionStatus(enum.StrEnum):
+    """Application submission pipeline state, separate from legacy tracker status."""
+
+    NONE = "none"
+    READY = "ready"
+    MANUAL_HANDOFF = "manual_handoff"
+    SUBMITTING = "submitting"
+    SUBMITTED = "submitted"
+    SUBMISSION_UNCERTAIN = "submission_uncertain"
+    FAILED = "failed"
+
+
+class PackageStatus(enum.StrEnum):
+    DRAFT = "draft"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    SUPERSEDED = "superseded"
+
+
+class AttemptState(enum.StrEnum):
+    STARTED = "started"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    BLOCKED = "blocked"
+    UNCERTAIN = "uncertain"
+
+
+class EmailCategory(enum.StrEnum):
+    APPLICATION_CONFIRMATION = "application_confirmation"
+    RECRUITER_REPLY = "recruiter_reply"
+    INTERVIEW_INVITATION = "interview_invitation"
+    ASSESSMENT_REQUEST = "assessment_request"
+    REJECTION = "rejection"
+    OFFER = "offer"
+    INFORMATION_REQUEST = "information_request"
+    OTHER = "other"

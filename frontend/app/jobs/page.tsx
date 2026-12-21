@@ -9,6 +9,7 @@ import {
   Pagination,
   Score,
 } from "@/components/ui";
+import { JobIntakeForm } from "@/components/job-intake";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -131,6 +132,8 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
       />
 
       <div className="stack">
+        <JobIntakeForm />
+
         <form className="card filters" method="get">
           <div className="field grow">
             <label htmlFor="q">Role, company or keyword</label>
@@ -297,7 +300,26 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
                                 ) : (
                                   job.company_name ?? "—"
                                 )}
-                                {!job.is_active ? <span className="badge neutral" style={{ marginLeft: 6 }}>inactive</span> : null}
+                                {job.status && job.status !== "open" ? (
+                                  <span className="badge neutral" style={{ marginLeft: 6 }}>
+                                    {job.status}
+                                  </span>
+                                ) : null}
+                                {job.description_insufficient ? (
+                                  <span className="badge warn" style={{ marginLeft: 6 }}>
+                                    thin description
+                                  </span>
+                                ) : null}
+                                {job.repost_of_id ? (
+                                  <span className="badge info" style={{ marginLeft: 6 }}>
+                                    repost
+                                  </span>
+                                ) : null}
+                                {!job.is_active && job.status === "open" ? (
+                                  <span className="badge neutral" style={{ marginLeft: 6 }}>
+                                    inactive
+                                  </span>
+                                ) : null}
                               </div>
                             </td>
                             <td className="dim nowrap">

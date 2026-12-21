@@ -196,6 +196,7 @@ def discover_jobs_with_provider(
         "jobs_returned": 0,
         "jobs_new": 0,
         "jobs_merged": 0,
+        "duplicates_prevented": 0,
         "sources_new": 0,
         "sources_updated": 0,
         "skipped_stale": 0,
@@ -209,6 +210,17 @@ def discover_jobs_with_provider(
         return outcome
     if not provider.enabled():
         outcome.note = "job search provider disabled (set JOBSPY_ENABLED=true)"
+        return outcome
+    from app.services.provider_state import (
+        is_circuit_open,
+        record_provider_failure,
+        record_provider_success,
+    )
+
+    provider_key = str(getattr(provider, "name", "jobspy") or "jobspy")
+    if is_circuit_open(db, provider_key, now=now):
+        outcome.note = f"{provider_key} circuit breaker is open"
+        stats["circuit_open"] = True
         return outcome
 
     plan = build_job_search_plan(campaign, settings=settings, overrides=overrides or {})
@@ -284,6 +296,8 @@ def discover_jobs_with_provider(
                 stats["jobs_new"] += 1
             else:
                 stats["jobs_merged"] += 1
+            if ingested.duplicate_prevented:
+                stats["duplicates_prevented"] += 1
             if ingested.created_source:
                 stats["sources_new"] += 1
             else:
@@ -295,6 +309,12 @@ def discover_jobs_with_provider(
         if stats.get("cancelled"):
             outcome.note = "cancelled"
             break
+    if stats["queries"] > 0 and not stats.get("cancelled"):
+        if outcome.errors:
+            last_error = next(reversed(outcome.errors.values()))
+            record_provider_failure(db, provider_key, last_error, now=now)
+        else:
+            record_provider_success(db, provider_key, now=now)
     return outcome
 
 

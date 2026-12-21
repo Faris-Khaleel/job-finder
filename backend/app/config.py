@@ -107,6 +107,21 @@ class Settings(BaseSettings):
     task_max_attempts: int = 3
     task_backoff_seconds: float = 15.0
 
+    # --- autopilot / application automation -------------------------------
+    secret_key: str = ""  # optional master key override; prefer env/file, never DB
+    secret_key_file: str = ".artifacts/secrets.key"  # noqa: S105
+    evidence_dir: str = ".artifacts/evidence"
+    submission_playwright_enabled: bool = True
+    submission_domain_pacing_seconds: float = 30.0
+    submission_reconcile_after_seconds: float = 300.0
+    email_sync_initial_days: int = 90
+    gmail_client_id: str = ""
+    gmail_client_secret: str = ""
+    microsoft_client_id: str = ""
+    microsoft_client_secret: str = ""
+    microsoft_tenant_id: str = "common"
+    email_oauth_redirect_url: str = ""
+
     # --- governance -------------------------------------------------------
     min_publish_confidence: float = 0.55
     default_contacts_per_company: int = 4
@@ -114,7 +129,7 @@ class Settings(BaseSettings):
     retention_days: int = 365
     freshness_days: int = 30
     rate_limit_per_minute: int = 30
-    api_rate_limit_per_minute: int = 120
+    api_rate_limit_per_minute: int = 600
     worker_maintenance_seconds: float = 60.0
 
     # --- scoring defaults (percent weights) -------------------------------
