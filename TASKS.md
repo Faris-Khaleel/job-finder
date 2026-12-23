@@ -261,6 +261,13 @@ test or the POC.
       structured explanation, skip reasons, recommended CV, thin-description
       flag/discount. LLM stays off by default, is clamped, and cannot change
       eligibility. Legacy breakdown keys preserved for compatibility.
+- [x] Sponsorship evidence parsing: explicit "benefits include an employment
+      visa" / "visa is provided" counts as an offer (`pass`), while a
+      requirement to already hold an employment visa remains `needs_review`;
+      regression tests cover both.
+- [x] "Nationals only" restrictions require recorded citizenship/nationality;
+      a residence visa / work-authorization country no longer satisfies them
+      (returns `needs_review` unless explicit nationality is recorded).
 - [x] Discovery/extraction v2: Workable, SmartRecruiters, Teamtailor,
       Recruitee and BambooHR adapters; enriched Greenhouse/Lever/Ashby;
       Workday/Oracle detection as manual-intake-only; generic schema.org
@@ -330,6 +337,11 @@ test or the POC.
       `email_classifications`, `email_reply_drafts`, `interviews`,
       `daily_summaries`, `daily_metrics`) plus automation/submission columns on
       companies, CVs, applications and outreach contacts (52 metadata tables).
+- [x] Application profile UI (`/answer-bank`, "My details & common questions"):
+      grouped catalog of common fields with one-click save/approve, encrypted
+      sensitive values, pending-question deep links and advanced answer bank.
+      Backed by `GET/PATCH /api/application-profile` and tested in
+      `tests/test_application_profile.py`.
 - [x] Answer bank: encrypted sensitive answers (AES-256-GCM, masked in API),
       explicit approval/versioning, same-value saves preserve approval,
       deterministic question matching, deactivate.

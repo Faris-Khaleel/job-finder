@@ -715,6 +715,16 @@ attempt and send is audited.
 
 ### Answer bank and CV variants
 
+- `GET /api/application-profile?profile_id=` — grouped catalog of common
+  application details/questions (personal, contact, eligibility, compensation,
+  education, experience, declarations, preferences). Sensitive fields are
+  masked; `pending_catalog_questions` lists unanswered questions referenced by
+  queued applications and `open_package_questions` lists package questions
+  still needing an answer.
+- `PATCH /api/application-profile` — `{profile_id, answers: {key: value},
+  actor_id}` upserts and approves catalog answers. Sensitive fields are
+  encrypted through the answer bank; empty values are ignored and unchanged
+  values do not increment versions.
 - `GET /api/answer-bank?profile_id=&include_inactive=` — metadata and
   non-sensitive values; sensitive values are always masked (`answer_text: null`).
 - `POST /api/answer-bank` — create/update by `(profile_id, key)` with

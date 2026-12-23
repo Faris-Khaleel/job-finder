@@ -215,18 +215,53 @@ def test_sponsorship_offer_passes_for_sponsorship_requiring_profile(db: Session)
     assert _rule_status(eligibility, "sponsorship") == "pass"
 
 
-def test_nationals_only_rule_uses_recorded_authorized_country(db: Session) -> None:
+def test_employment_visa_benefit_is_explicit_sponsorship_evidence(db: Session) -> None:
     company = _company(db)
-    profile = _profile(db)
-    allowed = _job(
+    profile = _profile(db, requires_sponsorship=True)
+    job = _job(
         db,
         company,
+        description=(
+            "QA Automation Engineer with Python and Playwright. "
+            "The salary budget is 7,000-9,000 AED per month. "
+            "Benefits include an employment visa, an annual flight ticket and medical insurance. "
+            "This is an onsite role in Dubai."
+        ),
+    )
+    eligibility = evaluate_eligibility(db, job, profile, now=NOW)
+    assert _rule_status(eligibility, "sponsorship") == "pass"
+
+
+def test_visa_requirement_is_not_mistaken_for_sponsorship_offer(db: Session) -> None:
+    company = _company(db)
+    profile = _profile(db, requires_sponsorship=True)
+    job = _job(
+        db,
+        company,
+        description=(
+            "QA Automation Engineer with Python and Playwright. "
+            "Applicants must hold a valid employment visa to be considered. "
+            "Onsite role in Dubai."
+        ),
+    )
+    eligibility = evaluate_eligibility(db, job, profile, now=NOW)
+    assert _rule_status(eligibility, "sponsorship") == "needs_review"
+
+
+def test_nationals_only_requires_recorded_nationality_not_residence_visa(db: Session) -> None:
+    company = _company(db)
+    # Base fixture records UAE work authorization with a residence visa, not citizenship.
+    profile = _profile(db)
+    uae_only = _job(
+        db,
+        company,
+        title="Senior Officer - Quality Assurance (UAE Nationals Only)",
         description=(
             "QA Automation Engineer with Python and Playwright. "
             "UAE nationals only. Hybrid role in Dubai."
         ),
     )
-    blocked = _job(
+    saudi_only = _job(
         db,
         company,
         description=(
@@ -235,10 +270,42 @@ def test_nationals_only_rule_uses_recorded_authorized_country(db: Session) -> No
         ),
         external_id="saudi-only",
     )
-    assert evaluate_eligibility(db, allowed, profile, now=NOW)["status"] == "eligible"
-    blocked_eligibility = evaluate_eligibility(db, blocked, profile, now=NOW)
-    assert blocked_eligibility["status"] == "ineligible"
-    assert _rule_status(blocked_eligibility, "work_authorization") == "fail"
+    uae_eligibility = evaluate_eligibility(db, uae_only, profile, now=NOW)
+    assert _rule_status(uae_eligibility, "work_authorization") == "needs_review"
+    assert uae_eligibility["status"] == "needs_review"
+    saudi_eligibility = evaluate_eligibility(db, saudi_only, profile, now=NOW)
+    assert _rule_status(saudi_eligibility, "work_authorization") == "needs_review"
+
+
+def test_recorded_citizenship_satisfies_nationals_only_rule(db: Session) -> None:
+    company = _company(db)
+    profile = _profile(
+        db,
+        work_authorization_countries=["United Arab Emirates"],
+        work_authorization_status="UAE citizen",
+    )
+    uae_only = _job(
+        db,
+        company,
+        description=(
+            "QA Automation Engineer with Python and Playwright. "
+            "UAE nationals only. Hybrid role in Dubai."
+        ),
+    )
+    saudi_only = _job(
+        db,
+        company,
+        description=(
+            "QA Automation Engineer with Python and Playwright. "
+            "Saudi nationals only. Hybrid role in Dubai."
+        ),
+        external_id="saudi-only",
+    )
+    allowed = evaluate_eligibility(db, uae_only, profile, now=NOW)
+    assert _rule_status(allowed, "work_authorization") == "pass"
+    blocked = evaluate_eligibility(db, saudi_only, profile, now=NOW)
+    assert _rule_status(blocked, "work_authorization") == "fail"
+    assert blocked["status"] == "ineligible"
 
 
 def test_mandatory_arabic_language_needs_review_when_not_recorded(db: Session) -> None:

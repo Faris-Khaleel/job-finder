@@ -26,7 +26,7 @@ const NAV = [
   { href: "/approvals", label: "Approvals", icon: CheckSquareIcon },
   { href: "/jobs", label: "Jobs", icon: BriefcaseIcon },
   { href: "/applications", label: "Applications", icon: ClipboardIcon },
-  { href: "/answer-bank", label: "Answer bank", icon: ListIcon },
+  { href: "/answer-bank", label: "My details", icon: ListIcon },
   { href: "/schedules", label: "Schedules", icon: CalendarIcon },
   { href: "/providers", label: "Providers", icon: ServerIcon },
   { href: "/emails", label: "Emails", icon: MailIcon },

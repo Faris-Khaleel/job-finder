@@ -1021,6 +1021,12 @@ class AnswerBankUpdate(BaseModel):
     actor_id: str | None = None
 
 
+class ApplicationProfileUpdate(BaseModel):
+    profile_id: uuid.UUID
+    answers: dict[str, Any] = Field(default_factory=dict)
+    actor_id: str | None = None
+
+
 class CandidateCVApproveRequest(BaseModel):
     approved: bool = True
     role_family: str | None = None
