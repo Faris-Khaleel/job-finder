@@ -1,22 +1,33 @@
 import Link from "next/link";
 import { tryApi } from "@/lib/api";
-import type { AnswerBankEntry, CandidateProfile } from "@/lib/types";
+import type { ApplicationProfile, CandidateProfile } from "@/lib/types";
 import { ErrorPanel, PageHeader } from "@/components/ui";
-import { AnswerBankPanel } from "@/components/answer-bank";
+import { ApplicationProfilePanel } from "@/components/application-profile";
 
-export default async function AnswerBankPage() {
-  const [profilesResult, answersResult] = await Promise.all([
-    tryApi<CandidateProfile[]>("/api/candidate-profiles"),
-    tryApi<AnswerBankEntry[]>("/api/answer-bank?include_inactive=false"),
-  ]);
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+function one(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value[0] ?? "";
+  return value ?? "";
+}
+
+export default async function AnswerBankPage({ searchParams }: { searchParams: SearchParams }) {
+  const params = await searchParams;
+  const requestedProfile = one(params.profile);
+  const profilesResult = await tryApi<CandidateProfile[]>("/api/candidate-profiles");
   const profiles = profilesResult.data ?? [];
-  const entries = answersResult.data ?? [];
+  const activeProfile =
+    profiles.find((profile) => profile.id === requestedProfile) ?? profiles[0];
+  const profileResult = activeProfile
+    ? await tryApi<ApplicationProfile>(`/api/application-profile?profile_id=${activeProfile.id}`)
+    : { data: null, error: null, status: null };
+  const profile = profileResult.data;
 
   return (
     <>
       <PageHeader
-        title="Answer bank"
-        description="Approved reusable answers for application forms. Sensitive values are encrypted and never returned in plaintext; autopilot only uses approved answers and blocks unknown mandatory questions."
+        title="My details & common questions"
+        description="Fill the details and questions application forms ask most often. Saved answers are approved for the agent to reuse; sensitive values are encrypted and masked, and nothing is invented for you."
         actions={
           <>
             <Link href="/settings" className="button secondary">
@@ -30,16 +41,20 @@ export default async function AnswerBankPage() {
       />
       <div className="stack">
         {profilesResult.error ? <ErrorPanel message={profilesResult.error} /> : null}
-        {answersResult.error ? <ErrorPanel message={answersResult.error} /> : null}
+        {profileResult.error ? <ErrorPanel message={profileResult.error} /> : null}
         {profiles.length === 0 ? (
           <div className="card">
             <div className="card-body">
               <p className="faint">Create a candidate profile before adding answers.</p>
             </div>
           </div>
-        ) : (
-          <AnswerBankPanel profiles={profiles} entries={entries} />
-        )}
+        ) : profile && activeProfile ? (
+          <ApplicationProfilePanel
+            profiles={profiles}
+            initialProfile={profile}
+            activeProfileId={activeProfile.id}
+          />
+        ) : null}
       </div>
     </>
   );

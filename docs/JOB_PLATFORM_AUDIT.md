@@ -334,13 +334,19 @@ from the posting (or explicit "not stated") and the profile fact used. Rules:
    freshness window; otherwise `fail`.
 2. **Work authorization** — explicit citizenship/residency restriction
    ("UAE nationals only", "Saudi nationals", "US citizens only", "must be
-   authorized to work in X") vs profile `work_authorization_countries`. If the
-   profile does not list the required authorization: `fail` when the
-   restriction is explicit and exclusive; `needs_review` when ambiguous
+   authorized to work in X") vs profile work-authorization facts. A nationality
+   or citizenship restriction needs a recorded citizenship/nationality for that
+   country; work authorization such as a residence visa does not satisfy it,
+   and unknown nationality returns `needs_review`. Explicit work-authorization
+   requirements compare against `work_authorization_countries`: `fail` when the
+   restriction is explicit and not met, `needs_review` when ambiguous
    ("authorized to work in the US" with unclear remote location).
 3. **Sponsorship** — "no sponsorship" / "cannot sponsor" combined with profile
-   `requires_sponsorship = true` → `fail`. If profile value is null →
-   `needs_review`.
+   `requires_sponsorship = true` → `fail`. Explicit offers ("visa sponsorship
+   is available", "benefits include an employment visa", "visa is provided")
+   → `pass` when the profile requires sponsorship; a requirement to already
+   hold an employment visa is not an offer and stays `needs_review`. If
+   profile value is null → `needs_review`.
 4. **Security clearance / licenses / certifications** — explicitly mandatory
    and absent from profile → `fail` if the profile explicitly records absence,
    else `needs_review`.

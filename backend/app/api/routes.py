@@ -26,6 +26,7 @@ from app.api.schemas import (
     ApplicationCreate,
     ApplicationDetailOut,
     ApplicationOut,
+    ApplicationProfileUpdate,
     ApplicationUpdate,
     ApprovalQueueOut,
     AutomationPolicyUpdate,
@@ -2808,6 +2809,57 @@ def list_answer_bank(
             for row in list_answers(db, profile.id, include_inactive=include_inactive)
         )
     return out
+
+
+@protected.get("/application-profile")
+def get_application_profile_route(
+    profile_id: uuid.UUID | None = None,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.services.application_profile import build_profile_payload
+
+    profile: CandidateProfile | None = None
+    if profile_id is not None:
+        profile = db.get(CandidateProfile, profile_id)
+    else:
+        profile = db.scalar(
+            select(CandidateProfile)
+            .order_by(CandidateProfile.created_at.asc(), CandidateProfile.name.asc())
+            .limit(1)
+        )
+    if profile is None:
+        raise HTTPException(404, "candidate profile not found")
+    return build_profile_payload(db, profile)
+
+
+@protected.patch(
+    "/application-profile",
+    dependencies=[Depends(require_scope("settings:write"))],
+)
+def update_application_profile_route(
+    payload: ApplicationProfileUpdate,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.services.application_profile import build_profile_payload, save_profile_answers
+
+    profile = db.get(CandidateProfile, payload.profile_id)
+    if profile is None:
+        raise HTTPException(404, "candidate profile not found")
+    try:
+        saved = save_profile_answers(
+            db,
+            profile,
+            payload.answers,
+            actor_id=payload.actor_id or "api",
+        )
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(422, str(exc)) from exc
+    db.commit()
+    db.refresh(profile)
+    result = build_profile_payload(db, profile)
+    result["saved_keys"] = [entry.key for entry in saved]
+    return result
 
 
 @protected.post(

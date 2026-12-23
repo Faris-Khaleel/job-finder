@@ -1170,6 +1170,77 @@ export interface AnswerBankEntry {
   updated_at: string | null;
 }
 
+export interface ApplicationProfileField {
+  key: string;
+  section: string;
+  label: string;
+  question: string;
+  input:
+    | "text"
+    | "textarea"
+    | "select"
+    | "multi_select"
+    | "yes_no"
+    | "date"
+    | "email"
+    | "tel"
+    | "url"
+    | "number";
+  options: string[];
+  placeholder: string;
+  help: string;
+  sensitive: boolean;
+  asked_in: string[];
+  important: boolean;
+  entry_id: string | null;
+  has_answer: boolean;
+  approved: boolean;
+  active: boolean;
+  version: number | null;
+  updated_at: string | null;
+  answer_text: string | null;
+  structured_value: Record<string, unknown> | null;
+  notes: string | null;
+}
+
+export interface ApplicationProfileSection {
+  id: string;
+  title: string;
+  description: string;
+  fields: ApplicationProfileField[];
+}
+
+export interface PendingProfileQuestion {
+  key: string;
+  label: string;
+  question: string;
+  sensitive: boolean;
+  asked_in: string[];
+}
+
+export interface OpenPackageQuestion {
+  application_id: string;
+  company_name: string | null;
+  job_title: string | null;
+  field_key: string | null;
+  answer_key: string | null;
+  question_text: string;
+  field_type: string | null;
+}
+
+export interface ApplicationProfile {
+  profile_id: string;
+  profile_name: string;
+  sections: ApplicationProfileSection[];
+  answered_count: number;
+  total_count: number;
+  other_entries: AnswerBankEntry[];
+  entries: AnswerBankEntry[];
+  pending_catalog_questions: PendingProfileQuestion[];
+  open_package_questions: OpenPackageQuestion[];
+  saved_keys?: string[];
+}
+
 export interface PackageAnswer {
   field_key: string;
   question_text: string;

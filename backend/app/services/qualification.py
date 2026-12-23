@@ -133,6 +133,9 @@ _NO_SPONSORSHIP_RX = re.compile(
 _SPONSORSHIP_OFFERED_RX = re.compile(
     r"\b(?:"
     r"(?:visa\s+)?sponsorship\s+(?:is\s+)?(?:provided|available|offered|supported)|"
+    r"(?:employment|work|residence)\s+visa\s+(?:is\s+|are\s+)?(?:provided|offered|included|sponsored|arranged)|"
+    r"\bvisa\s+(?:is\s+)?(?:provided|offered|included|sponsored|arranged)|"
+    r"benefits?\s+(?:include|includes|including)[^.\n]{0,120}\b(?:employment|work|residence)\s+visa\b|"
     r"(?:we\s+)?(?:will|can|do)\s+sponsor\s+(?:visas?|work\s+permits?|relocation)|"
     r"visa\s+(?:support|assistance)\s+(?:is\s+)?(?:provided|available|offered)|"
     r"relocation\s+(?:and\s+visa\s+)?(?:support|package)\s+(?:is\s+)?(?:provided|available|offered)"
@@ -462,6 +465,24 @@ def _profile_authorized_countries(profile: CandidateProfile) -> list[str]:
             if rx.search(text) and country not in countries:
                 countries.append(country)
     return countries
+
+
+def _profile_declared_nationality(profile: CandidateProfile) -> str | None:
+    """Return an explicitly recorded nationality/citizenship country, if any.
+
+    Work authorization (for example a residence visa) is not citizenship and
+    must never satisfy a "nationals only" restriction.
+    """
+    for raw in (profile.work_authorization_status, profile.work_authorization):
+        if not raw:
+            continue
+        text = str(raw)
+        if not re.search(r"\b(citizen|citizenship|national|nationality)\b", text, re.I):
+            continue
+        for country, rx in _COUNTRY_RX:
+            if rx.search(text):
+                return country
+    return None
 
 
 def _profile_target_countries(profile: CandidateProfile) -> list[str]:
@@ -1057,11 +1078,14 @@ def _check_posting_open(job: JobOpening, now: datetime, *, freshness_days: int) 
 def _check_work_authorization(job: JobOpening, profile: CandidateProfile) -> dict[str, Any]:
     body = f"{job.title}\n{job.description or ''}"
     authorized = _profile_authorized_countries(profile)
+    declared_nationality = _profile_declared_nationality(profile)
     fact = (
         "profile work authorization: " + ", ".join(authorized)
         if authorized
         else "profile work authorization countries not recorded"
     )
+    if declared_nationality:
+        fact += f"; declared nationality: {declared_nationality}"
 
     # 1) Exclusive citizenship / nationals restrictions.
     for rx in (_NATIONALS_RX, _CITIZENSHIP_REQUIRED_RX):
@@ -1079,18 +1103,26 @@ def _check_work_authorization(job: JobOpening, profile: CandidateProfile) -> dic
             country = _country_from_groups(match)
             if not country:
                 continue
-            if country in authorized:
+            if declared_nationality == country:
                 return _rule(
                     "work_authorization",
                     RuleStatus.PASS,
                     profile_fact=fact,
                     evidence=_excerpt(body, match),
                 )
+            if declared_nationality:
+                return _rule(
+                    "work_authorization",
+                    RuleStatus.FAIL,
+                    profile_fact=fact,
+                    evidence=_excerpt(body, match),
+                )
             return _rule(
                 "work_authorization",
-                RuleStatus.FAIL,
+                RuleStatus.NEEDS_REVIEW,
                 profile_fact=fact,
-                evidence=_excerpt(body, match),
+                evidence=_excerpt(body, match)
+                + " (nationality not recorded; work authorization is not citizenship)",
             )
 
     # 2) Must be authorized to work in X (ambiguous unless clearly onsite? -> needs review).
