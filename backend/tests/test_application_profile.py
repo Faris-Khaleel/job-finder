@@ -43,9 +43,7 @@ def _field(payload: dict, key: str) -> dict:
     raise AssertionError(f"field {key} missing from application profile payload")
 
 
-def test_application_profile_catalog_and_encrypted_save(
-    client: TestClient, db: Session
-) -> None:
+def test_application_profile_catalog_and_encrypted_save(client: TestClient, db: Session) -> None:
     profile = _profile(db)
 
     listed = client.get(f"/api/application-profile?profile_id={profile.id}")
@@ -63,8 +61,7 @@ def test_application_profile_catalog_and_encrypted_save(
     assert java["has_answer"] is False
     assert java["asked_in"]
     assert any(
-        item["key"] == "java_automation_years"
-        for item in payload["pending_catalog_questions"]
+        item["key"] == "java_automation_years" for item in payload["pending_catalog_questions"]
     )
 
     saved = client.patch(

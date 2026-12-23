@@ -445,9 +445,7 @@ FIELDS: tuple[ProfileField, ...] = (
         question="How many years of hands-on test automation experience do you have using Java?",
         input="select",
         options=("0-3", "3-5", "5+"),
-        asked_in=(
-            "Emirates — Senior QA Engineer, Group Services (FP&A) (job 27209)",
-        ),
+        asked_in=("Emirates — Senior QA Engineer, Group Services (FP&A) (job 27209)",),
         help="Pick the honest band for Java automation experience. The same band options appear on Emirates forms.",
     ),
     ProfileField(
@@ -457,9 +455,7 @@ FIELDS: tuple[ProfileField, ...] = (
         question="How many years of hands-on UI automation experience do you have using Playwright?",
         input="select",
         options=("0-3", "3-5", "5+"),
-        asked_in=(
-            "Emirates — Senior QA Engineer, Group Services (FP&A) (job 27209)",
-        ),
+        asked_in=("Emirates — Senior QA Engineer, Group Services (FP&A) (job 27209)",),
         help="Pick the honest band for Playwright UI automation experience.",
     ),
     ProfileField(
@@ -473,9 +469,7 @@ FIELDS: tuple[ProfileField, ...] = (
             "General QA experience only (No FP&A domain experience)",
             "Yes – 1 to 2 years FP&A/EPM testing",
         ),
-        asked_in=(
-            "Emirates — Senior QA Engineer, Group Services (FP&A) (job 27209)",
-        ),
+        asked_in=("Emirates — Senior QA Engineer, Group Services (FP&A) (job 27209)",),
         help="Pick the honest option; do not claim FP&A domain experience unless you have it.",
     ),
     ProfileField(
@@ -490,9 +484,7 @@ FIELDS: tuple[ProfileField, ...] = (
             "Defect analysis, log parsing, or root-cause triage",
             "I have not used AI tools in my QA workflow yet",
         ),
-        asked_in=(
-            "Emirates — Senior QA Engineer, Group Services (FP&A) (job 27209)",
-        ),
+        asked_in=("Emirates — Senior QA Engineer, Group Services (FP&A) (job 27209)",),
         help="Select all that apply. The last option is exclusive.",
     ),
     ProfileField(
@@ -781,8 +773,7 @@ def save_profile_answers(
     returned in the profile payload.
     """
     existing_entries = {
-        entry.key: entry
-        for entry in list_answers(db, profile.id, include_inactive=True)
+        entry.key: entry for entry in list_answers(db, profile.id, include_inactive=True)
     }
     saved: list[AnswerBankEntry] = []
     for raw_key, raw_value in answers.items():
@@ -801,11 +792,7 @@ def save_profile_answers(
         existing = existing_entries.get(key)
         if existing is not None:
             existing_value = _entry_value_safe(existing)
-            if (
-                existing.active
-                and existing.approved_at is not None
-                and existing_value == value
-            ):
+            if existing.active and existing.approved_at is not None and existing_value == value:
                 continue
         entry = upsert_answer(
             db,
